@@ -10,10 +10,10 @@ import (
 	"time"
 )
 
-func retryServer(t *testing.T, status int, hits *int32) *httptest.Server {
+func retryServer(t *testing.T, status int, hits *atomic.Int32) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(hits, 1)
+		hits.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Retry-After", "0")
 		w.WriteHeader(status)
@@ -42,36 +42,36 @@ func TestRetry5xxOnlyForSafeMethods(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var hits int32
+			var hits atomic.Int32
 			srv := retryServer(t, http.StatusBadGateway, &hits)
 			defer srv.Close()
 			// sleep is Retry-After: 0 -> falls back to base backoff (~1s); keep it short via context-free small cap
 			if err := tc.call(fastClient(srv.URL)); err == nil {
 				t.Fatal("expected error")
 			}
-			if hits != tc.want {
-				t.Fatalf("hits = %d, want %d", hits, tc.want)
+			if hits.Load() != int32(tc.want) {
+				t.Fatalf("hits = %d, want %d", hits.Load(), tc.want)
 			}
 		})
 	}
 }
 
 func TestRetry429AnyMethod(t *testing.T) {
-	var hits int32
+	var hits atomic.Int32
 	srv := retryServer(t, http.StatusTooManyRequests, &hits)
 	defer srv.Close()
 	if _, err := fastClient(srv.URL).Post(context.Background(), "/x", map[string]any{}); err == nil {
 		t.Fatal("expected error")
 	}
-	if hits != 2 {
-		t.Fatalf("hits = %d, want 2 (429 is retried for POST)", hits)
+	if hits.Load() != 2 {
+		t.Fatalf("hits = %d, want 2 (429 is retried for POST)", hits.Load())
 	}
 }
 
 func TestNetworkErrorRetriedOnlyForSafeMethods(t *testing.T) {
-	var hits int32
+	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&hits, 1)
+		hits.Add(1)
 		hj, _ := w.(http.Hijacker)
 		conn, _, _ := hj.Hijack()
 		conn.Close() // drop the connection: transport error
@@ -81,15 +81,15 @@ func TestNetworkErrorRetriedOnlyForSafeMethods(t *testing.T) {
 	if _, err := c.Post(context.Background(), "/x", map[string]any{}); err == nil {
 		t.Fatal("expected error")
 	}
-	if hits != 1 {
-		t.Fatalf("POST hits = %d, want 1 (no replay after a transport error)", hits)
+	if hits.Load() != 1 {
+		t.Fatalf("POST hits = %d, want 1 (no replay after a transport error)", hits.Load())
 	}
-	atomic.StoreInt32(&hits, 0)
+	hits.Store(0)
 	if _, err := c.Get(context.Background(), "/x", nil); err == nil {
 		t.Fatal("expected error")
 	}
-	if hits != 2 {
-		t.Fatalf("GET hits = %d, want 2", hits)
+	if hits.Load() != 2 {
+		t.Fatalf("GET hits = %d, want 2", hits.Load())
 	}
 }
 
@@ -103,7 +103,7 @@ func TestRetryAfterCapped(t *testing.T) {
 }
 
 func TestDryRunChokepoint(t *testing.T) {
-	var hits int32
+	var hits atomic.Int32
 	srv := retryServer(t, http.StatusOK, &hits)
 	defer srv.Close()
 	c := fastClient(srv.URL)
@@ -122,8 +122,8 @@ func TestDryRunChokepoint(t *testing.T) {
 			t.Fatalf("%s: err = %v, want ErrDryRun", name, err)
 		}
 	}
-	if hits != 0 {
-		t.Fatalf("server saw %d requests under dry-run, want 0", hits)
+	if hits.Load() != 0 {
+		t.Fatalf("server saw %d requests under dry-run, want 0", hits.Load())
 	}
 	if _, err := c.Get(context.Background(), "/x", nil); err != nil {
 		t.Fatalf("GET under dry-run: %v", err)
@@ -131,7 +131,7 @@ func TestDryRunChokepoint(t *testing.T) {
 	if _, err := c.Query(context.Background(), "/x", map[string]any{}); err != nil {
 		t.Fatalf("Query under dry-run: %v", err)
 	}
-	if hits != 2 {
-		t.Fatalf("reads under dry-run: hits = %d, want 2", hits)
+	if hits.Load() != 2 {
+		t.Fatalf("reads under dry-run: hits = %d, want 2", hits.Load())
 	}
 }

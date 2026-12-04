@@ -72,11 +72,11 @@ func getClient() (*client.Client, *config.Credentials, error) {
 	return loadClient(false)
 }
 
-// getWriteClient builds a write-mode client. Requires --confirm AND write
+// getWriteClient builds a write-mode client. Requires --confirm (or --dry-run, which only previews) AND write
 // credentials (either via flags, OTX_WRITE_CLIENT_* env, or write_client_id in
 // config). Returns a write_locked APIError when --confirm is missing.
 func getWriteClient() (*client.Client, *config.Credentials, error) {
-	if !confirmFlag {
+	if !confirmFlag && !dryRunFlag {
 		return nil, nil, &client.APIError{
 			Kind:   "write_locked",
 			Detail: "write operation requires --confirm (or --yes)",

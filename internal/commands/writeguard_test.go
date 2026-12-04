@@ -230,6 +230,19 @@ func TestWriteGuardAcrossCommandTree(t *testing.T) {
 			t.Errorf("%s: write_locked but no write seen under --dry-run; add a flagHints entry", path)
 		}
 
+		// --dry-run alone must preview (ErrDryRun, nothing sent), not write_locked.
+		if writeSet[path] {
+			res = runLeaf(t, leaf, "--dry-run")
+			if !errors.Is(res.err, client.ErrDryRun) {
+				t.Errorf("%s: --dry-run alone: err=%v, want ErrDryRun", path, res.err)
+			}
+			for _, r := range res.reqs {
+				if isStateChanging(path, r) {
+					t.Errorf("%s: --dry-run alone sent %s %s", path, r.method, r.path)
+				}
+			}
+		}
+
 		// --yes must behave exactly like --confirm.
 		if writeSet[path] {
 			res = runLeaf(t, leaf, "--yes", "--dry-run")

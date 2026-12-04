@@ -51,8 +51,8 @@ otx config doctor   # token exchange + scope discovery probe
 in the config profile, or `OTX_WRITE_CLIENT_ID`/`OTX_WRITE_CLIENT_SECRET` env).
 Without `--confirm` you get `kind:write_locked` (exit 6). With `--confirm` but
 read-only credentials you get `kind:forbidden_scope` (exit 2).
-With `--dry-run` (plus `--confirm`) a write prints `{dry_run, method, url, body}`
-and exits 0 without any request being sent.
+With `--dry-run` (alone, no `--confirm` needed) a write prints `{dry_run, method, url, body}`
+and exits 0 without any request being sent. A write with neither flag is `write_locked`.
 
 Retries: network errors and HTTP 5xx are retried only for idempotent methods
 (GET/HEAD/PUT/DELETE/OPTIONS) and read-only POST queries (search/aggregate
