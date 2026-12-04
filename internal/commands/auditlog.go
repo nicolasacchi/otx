@@ -60,7 +60,7 @@ var auditActivitySearchCmd = &cobra.Command{
 		if toFlag != "" {
 			body["to"] = toFlag
 		}
-		resp, err := c.Post(context.Background(), "/api/audit/v1/activity/search", body)
+		resp, err := c.Query(context.Background(), "/api/audit/v1/activity/search", body)
 		if err != nil {
 			return err
 		}

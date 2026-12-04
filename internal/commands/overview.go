@@ -73,7 +73,7 @@ func runOverview(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
 
 	probe("consent_receipts", func() (any, error) {
-		body, err := c.Post(ctx, "/api/consent/v2/receipts",
+		body, err := c.Query(ctx, "/api/consent/v2/receipts",
 			map[string]any{"top": 1, "from": overviewWindow})
 		if err != nil {
 			return nil, err

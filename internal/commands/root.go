@@ -27,6 +27,7 @@ var (
 	limitFlag        int
 	rowsFlag         int
 	confirmFlag      bool
+	dryRunFlag       bool
 	timingFlag       bool
 )
 
@@ -57,8 +58,13 @@ func SetVersion(v string) {
 }
 
 // Execute runs the root command and returns any error for main.go to dispatch.
+// A write intercepted by --dry-run is reported as success.
 func Execute() error {
-	return rootCmd.Execute()
+	err := rootCmd.Execute()
+	if errors.Is(err, client.ErrDryRun) {
+		return nil
+	}
+	return err
 }
 
 // getClient builds a read-mode client (no --confirm needed).
@@ -73,8 +79,8 @@ func getWriteClient() (*client.Client, *config.Credentials, error) {
 	if !confirmFlag {
 		return nil, nil, &client.APIError{
 			Kind:   "write_locked",
-			Detail: "write operation requires --confirm flag",
-			Hint:   "re-run with --confirm and ensure OTX_WRITE_CLIENT_ID/SECRET (or write_client_id in config) are set",
+			Detail: "write operation requires --confirm (or --yes)",
+			Hint:   "re-run with --confirm/--yes (use --dry-run to preview) and ensure OTX_WRITE_CLIENT_ID/SECRET (or write_client_id in config) are set",
 		}
 	}
 	return loadClient(true)
@@ -100,7 +106,9 @@ func loadClient(writeMode bool) (*client.Client, *config.Credentials, error) {
 	} else {
 		tokens = client.NewTokenProvider(creds.BaseURL, creds.ClientID, creds.ClientSecret, verboseFlag)
 	}
-	return client.New(creds.BaseURL, tokens, verboseFlag), creds, nil
+	c := client.New(creds.BaseURL, tokens, verboseFlag)
+	c.SetDryRun(dryRunFlag)
+	return c, creds, nil
 }
 
 // resolvedLimit returns the effective --limit, honoring CLAUDECODE caps unless
@@ -170,6 +178,8 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&toFlag, "to", "", "Time range end (default: now)")
 	rootCmd.PersistentFlags().IntVar(&limitFlag, "limit", 50, "Max results to return")
 	rootCmd.PersistentFlags().IntVar(&rowsFlag, "rows", -1, "Override CLAUDECODE row cap (0 = unlimited)")
-	rootCmd.PersistentFlags().BoolVar(&confirmFlag, "confirm", false, "Required for any write operation (POST/PUT/PATCH/DELETE)")
+	rootCmd.PersistentFlags().BoolVar(&confirmFlag, "confirm", false, "Required for any write operation (POST/PUT/PATCH/DELETE); alias --yes")
+	rootCmd.PersistentFlags().BoolVar(&confirmFlag, "yes", false, "Alias of --confirm")
+	rootCmd.PersistentFlags().BoolVar(&dryRunFlag, "dry-run", false, "Print the intended write (method, URL, body) and exit 0 without sending it; reads still run")
 	rootCmd.PersistentFlags().BoolVar(&timingFlag, "timing", false, "Print per-request timing to stderr")
 }

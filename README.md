@@ -46,11 +46,18 @@ otx config doctor   # token exchange + scope discovery probe
 
 ### Write safety
 
-`POST` / `PUT` / `PATCH` / `DELETE` commands refuse to run without `--confirm`
+`POST` / `PUT` / `PATCH` / `DELETE` commands refuse to run without `--confirm` (alias `--yes`)
 **and** a write-scoped credential pair (`write_client_id`/`write_client_secret`
 in the config profile, or `OTX_WRITE_CLIENT_ID`/`OTX_WRITE_CLIENT_SECRET` env).
 Without `--confirm` you get `kind:write_locked` (exit 6). With `--confirm` but
 read-only credentials you get `kind:forbidden_scope` (exit 2).
+With `--dry-run` (plus `--confirm`) a write prints `{dry_run, method, url, body}`
+and exits 0 without any request being sent.
+
+Retries: network errors and HTTP 5xx are retried only for idempotent methods
+(GET/HEAD/PUT/DELETE/OPTIONS) and read-only POST queries (search/aggregate
+endpoints); a plain POST/PATCH is never replayed. HTTP 429 is retried for every
+method; `Retry-After` waits are capped at 60s.
 
 ## Global flags
 
@@ -65,7 +72,8 @@ read-only credentials you get `kind:forbidden_scope` (exit 2).
 | `--from`, `--to` | — | Time-range bounds (`1h`, `7d`, `now-2h`, RFC3339, epoch) |
 | `--limit` | 50 | Max results (capped at 100 under `CLAUDECODE=1`) |
 | `--rows` | — | Override `CLAUDECODE` cap (0 = unlimited) |
-| `--confirm` | false | Required for any write |
+| `--confirm`, `--yes` | false | Required for any write (`--yes` is an alias) |
+| `--dry-run` | false | Print the intended write (method, URL, body) and exit 0 without sending it; reads still run |
 | `--verbose` | false | Log requests/responses to stderr |
 | `--timing` | false | Print per-request timing |
 

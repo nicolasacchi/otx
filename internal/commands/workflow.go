@@ -86,7 +86,7 @@ var wfDefExportCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		body, err := c.Post(context.Background(), "/api/workflow/v1/workflows/"+url.PathEscape(args[0])+"/export", map[string]any{})
+		body, err := c.Query(context.Background(), "/api/workflow/v1/workflows/"+url.PathEscape(args[0])+"/export", map[string]any{})
 		if err != nil {
 			return err
 		}

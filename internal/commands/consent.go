@@ -51,7 +51,7 @@ var consentReceiptListCmd = &cobra.Command{
 		if receiptListID != "" {
 			body["dataSubjectId"] = receiptListID
 		}
-		resp, err := c.Post(context.Background(), "/api/consent/v2/receipts", body)
+		resp, err := c.Query(context.Background(), "/api/consent/v2/receipts", body)
 		if err != nil {
 			return err
 		}
