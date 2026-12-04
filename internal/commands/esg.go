@@ -59,7 +59,7 @@ var esgMetricListCmd = &cobra.Command{
 			}
 			body = parsed.(map[string]any)
 		}
-		resp, err := c.Post(context.Background(), "/api/esg-management/v1/metrics/metric-details", body)
+		resp, err := c.Query(context.Background(), "/api/esg-management/v1/metrics/metric-details", body)
 		if err != nil {
 			return err
 		}

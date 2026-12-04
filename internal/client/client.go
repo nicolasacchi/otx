@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -23,7 +24,23 @@ const (
 	Timeout    = 60 * time.Second
 
 	maxRetryBackoff = 20 * time.Second
+	// maxRetryAfter caps how long a server-supplied Retry-After may make us wait.
+	maxRetryAfter = 60 * time.Second
 )
+
+// Transport is an optional http.RoundTripper used by every client created with
+// New. It is nil in production (net/http default) and exists so tests can
+// inject a fake transport without touching the network.
+var Transport http.RoundTripper
+
+// ErrDryRun is returned by a write request intercepted by --dry-run. The client
+// has already printed the intended mutation; the CLI entry point treats it as
+// success (exit 0).
+var ErrDryRun = errors.New("dry-run: write request not sent")
+
+// OnDryRunWrite, when non-nil, is called for every write intercepted by
+// --dry-run. Test hook.
+var OnDryRunWrite func(method, rawURL string)
 
 // Client is the OneTrust REST client. It uses an injected TokenProvider for
 // OAuth 2.0 client-credentials bearer tokens, refreshes on 401, and retries on
@@ -34,13 +51,14 @@ type Client struct {
 	baseURL    string
 	verbose    bool
 	maxRetries int
+	dryRun     bool
 }
 
 // New constructs a client. baseURL is the OneTrust tenant origin
 // (e.g. "https://app-eu.onetrust.com").
 func New(baseURL string, tokens *TokenProvider, verbose bool) *Client {
 	return &Client{
-		http:       &http.Client{Timeout: Timeout},
+		http:       &http.Client{Timeout: Timeout, Transport: Transport},
 		tokens:     tokens,
 		baseURL:    strings.TrimRight(baseURL, "/"),
 		verbose:    verbose,
@@ -60,19 +78,31 @@ func (c *Client) Get(ctx context.Context, path string, params url.Values) (json.
 	return c.doRequest(ctx, http.MethodGet, c.buildURL(path, params), nil)
 }
 
-// Post performs a POST request with a JSON body.
+// SetDryRun makes the client print and skip every write request (see isWrite).
+func (c *Client) SetDryRun(v bool) { c.dryRun = v }
+
+// Query performs a read-only POST (search / aggregate / query endpoints that
+// use POST only to carry a body). Unlike Post it is not a write: it is retried
+// on network errors and 5xx, and it is sent under --dry-run.
+func (c *Client) Query(ctx context.Context, path string, body any) (json.RawMessage, error) {
+	return c.doJSON(ctx, http.MethodPost, c.buildURL(path, nil), body, true)
+}
+
+// Post performs a POST request with a JSON body. It is a WRITE: not retried on
+// network errors or 5xx, and intercepted by --dry-run. Use Query for read-only
+// POST endpoints.
 func (c *Client) Post(ctx context.Context, path string, body any) (json.RawMessage, error) {
-	return c.doJSON(ctx, http.MethodPost, c.buildURL(path, nil), body)
+	return c.doJSON(ctx, http.MethodPost, c.buildURL(path, nil), body, false)
 }
 
 // Put performs a PUT request with a JSON body.
 func (c *Client) Put(ctx context.Context, path string, body any) (json.RawMessage, error) {
-	return c.doJSON(ctx, http.MethodPut, c.buildURL(path, nil), body)
+	return c.doJSON(ctx, http.MethodPut, c.buildURL(path, nil), body, false)
 }
 
 // Patch performs a PATCH request with a JSON body.
 func (c *Client) Patch(ctx context.Context, path string, body any) (json.RawMessage, error) {
-	return c.doJSON(ctx, http.MethodPatch, c.buildURL(path, nil), body)
+	return c.doJSON(ctx, http.MethodPatch, c.buildURL(path, nil), body, false)
 }
 
 // Delete performs a DELETE request.
@@ -85,7 +115,7 @@ func (c *Client) Delete(ctx context.Context, path string) error {
 // content-type header is set when contentType != "".
 func (c *Client) Raw(ctx context.Context, method, path string, contentType string, body []byte) (json.RawMessage, error) {
 	rawURL := c.buildURL(path, nil)
-	return c.doRequestWithBody(ctx, method, rawURL, body, contentType)
+	return c.doRequestWithBody(ctx, method, rawURL, body, contentType, false)
 }
 
 // WithMaxRetries returns a shallow copy of the client that retries transient
@@ -114,7 +144,7 @@ func (c *Client) buildURL(path string, params url.Values) string {
 	return u
 }
 
-func (c *Client) doJSON(ctx context.Context, method, rawURL string, body any) (json.RawMessage, error) {
+func (c *Client) doJSON(ctx context.Context, method, rawURL string, body any, readOnly bool) (json.RawMessage, error) {
 	var bodyBytes []byte
 	if body != nil {
 		var buf bytes.Buffer
@@ -123,7 +153,7 @@ func (c *Client) doJSON(ctx context.Context, method, rawURL string, body any) (j
 		}
 		bodyBytes = buf.Bytes()
 	}
-	return c.doRequestWithBody(ctx, method, rawURL, bodyBytes, "application/json")
+	return c.doRequestWithBody(ctx, method, rawURL, bodyBytes, "application/json", readOnly)
 }
 
 func (c *Client) doRequest(ctx context.Context, method, rawURL string, body io.Reader) (json.RawMessage, error) {
@@ -135,10 +165,14 @@ func (c *Client) doRequest(ctx context.Context, method, rawURL string, body io.R
 			return nil, fmt.Errorf("read request body: %w", err)
 		}
 	}
-	return c.doRequestWithBody(ctx, method, rawURL, bodyBytes, "")
+	return c.doRequestWithBody(ctx, method, rawURL, bodyBytes, "", false)
 }
 
-func (c *Client) doRequestWithBody(ctx context.Context, method, rawURL string, bodyBytes []byte, contentType string) (json.RawMessage, error) {
+func (c *Client) doRequestWithBody(ctx context.Context, method, rawURL string, bodyBytes []byte, contentType string, readOnly bool) (json.RawMessage, error) {
+	// Single chokepoint for --dry-run: every client request goes through here.
+	if c.dryRun && isWrite(method, readOnly) {
+		return nil, dryRunIntercept(method, rawURL, bodyBytes, contentType)
+	}
 	if c.verbose {
 		fmt.Fprintf(os.Stderr, "> %s %s\n", method, redact.URL(rawURL))
 		if len(bodyBytes) > 0 {
@@ -149,7 +183,7 @@ func (c *Client) doRequestWithBody(ctx context.Context, method, rawURL string, b
 	}
 
 	start := time.Now()
-	resp, err := c.doWithRetry(ctx, method, rawURL, bodyBytes, contentType)
+	resp, err := c.doWithRetry(ctx, method, rawURL, bodyBytes, contentType, readOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -216,9 +250,13 @@ func nonJSONDetail(contentType string) string {
 	return "expected JSON but received a non-JSON (HTML) response (the OneTrust web-app shell)"
 }
 
-func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyBytes []byte, contentType string) (*http.Response, error) {
+func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyBytes []byte, contentType string, readOnly bool) (*http.Response, error) {
 	var lastErr error
 	retriedAuth := false
+	// RETRY RULE: network errors and 5xx are retried only when replaying the
+	// request is safe (idempotent method or read-only POST); a 502/504 can
+	// follow a committed write. 429 is retried for any method.
+	safe := isIdempotent(method) || readOnly
 
 	for attempt := 0; attempt <= c.maxRetries; attempt++ {
 		var bodyReader io.Reader
@@ -243,7 +281,7 @@ func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyByt
 		resp, err := c.http.Do(req)
 		if err != nil {
 			lastErr = fmt.Errorf("request failed: %w", err)
-			if attempt == c.maxRetries {
+			if !safe || attempt == c.maxRetries {
 				return nil, lastErr
 			}
 			delay := retryDelay(attempt, "")
@@ -267,7 +305,7 @@ func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyByt
 			continue
 		}
 
-		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+		if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && safe) {
 			resp.Body.Close()
 			if attempt == c.maxRetries {
 				return nil, &APIError{
@@ -291,6 +329,47 @@ func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyByt
 		return resp, nil
 	}
 	return nil, lastErr
+}
+
+// isIdempotent reports whether replaying a request with this method is safe.
+func isIdempotent(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete, http.MethodOptions:
+		return true
+	}
+	return false
+}
+
+// isWrite reports whether a request changes server state. It is keyed on an
+// explicit read-only mark, not on the HTTP verb, because some reads are POSTs.
+func isWrite(method string, readOnly bool) bool {
+	if readOnly {
+		return false
+	}
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	}
+	return true
+}
+
+// dryRunIntercept prints the intended mutation to stdout and returns ErrDryRun.
+func dryRunIntercept(method, rawURL string, body []byte, contentType string) error {
+	out := map[string]any{"dry_run": true, "method": method, "url": redact.URL(rawURL)}
+	switch {
+	case len(body) == 0:
+	case strings.HasPrefix(contentType, "application/json") && json.Valid(body):
+		out["body"] = json.RawMessage(redact.Body(body))
+	default:
+		out["body"] = fmt.Sprintf("<%d bytes, %s>", len(body), contentType)
+	}
+	if b, err := json.MarshalIndent(out, "", "  "); err == nil {
+		fmt.Println(string(b))
+	}
+	if OnDryRunWrite != nil {
+		OnDryRunWrite(method, rawURL)
+	}
+	return ErrDryRun
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
@@ -376,12 +455,12 @@ func parseAPIError(body []byte, statusCode int) *APIError {
 func retryDelay(attempt int, retryAfter string) time.Duration {
 	if retryAfter != "" {
 		if seconds, err := strconv.Atoi(retryAfter); err == nil && seconds > 0 {
-			return time.Duration(seconds) * time.Second
+			return min(time.Duration(seconds)*time.Second, maxRetryAfter)
 		}
 		if t, err := http.ParseTime(retryAfter); err == nil {
 			d := time.Until(t)
 			if d > 0 {
-				return d
+				return min(d, maxRetryAfter)
 			}
 		}
 	}

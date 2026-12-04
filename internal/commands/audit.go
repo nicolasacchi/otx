@@ -39,9 +39,16 @@ var auditWPListCmd = &cobra.Command{
 			if err != nil {
 				return err
 			}
-			body = parsed.(map[string]any)
+			obj, ok := parsed.(map[string]any)
+			if !ok {
+				return validationErr("--file %s must contain a JSON object (the workpaper filter body), got %T", wpListFile, parsed)
+			}
+			body = obj
 		}
-		resp, err := c.Post(context.Background(), "/api/audit/v2/workpapers", body)
+		// NOTE: this POSTs to the same path as 'audit workpaper create'. It is
+		// treated as a read-only filter query; verify against the OneTrust docs
+		// that /api/audit/v2/workpapers really is a list/search endpoint.
+		resp, err := c.Query(context.Background(), "/api/audit/v2/workpapers", body)
 		if err != nil {
 			return err
 		}
