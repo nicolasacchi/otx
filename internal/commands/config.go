@@ -25,6 +25,18 @@ var (
 	cfgAddWriteSecret  string
 )
 
+// configDryRun prints the intended change to the local config file (no
+// secrets) and returns client.ErrDryRun, which Execute reports as success.
+func configDryRun(action, name string, extra map[string]any) error {
+	out := map[string]any{"dry_run": true, "action": action, "file": config.ConfigPath(), "project": name}
+	for k, v := range extra {
+		out[k] = v
+	}
+	b, _ := json.MarshalIndent(out, "", "  ")
+	fmt.Println(string(b))
+	return client.ErrDryRun
+}
+
 var configAddCmd = &cobra.Command{
 	Use:   "add <name>",
 	Short: "Add or replace a named project profile",
@@ -35,6 +47,13 @@ var configAddCmd = &cobra.Command{
 		}
 		if cfgAddBaseURL == "" {
 			cfgAddBaseURL = "https://app-eu.onetrust.com"
+		}
+		if dryRunFlag {
+			mode := "oauth"
+			if cfgAddAPIKey != "" {
+				mode = "api_key"
+			}
+			return configDryRun("config.add", args[0], map[string]any{"base_url": cfgAddBaseURL, "auth_mode": mode, "write_credentials": cfgAddWriteID != ""})
 		}
 		p := &config.Project{
 			ClientID:          cfgAddClientID,
@@ -57,6 +76,9 @@ var configRemoveCmd = &cobra.Command{
 	Short: "Remove a named project profile",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if dryRunFlag {
+			return configDryRun("config.remove", args[0], nil)
+		}
 		return config.RemoveProject(args[0])
 	},
 }
@@ -66,6 +88,9 @@ var configUseCmd = &cobra.Command{
 	Short: "Set the default project",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if dryRunFlag {
+			return configDryRun("config.use", args[0], nil)
+		}
 		return config.SetDefaultProject(args[0])
 	},
 }

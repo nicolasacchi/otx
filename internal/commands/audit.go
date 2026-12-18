@@ -27,9 +27,13 @@ var (
 
 var auditWPListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List workpapers (POST /api/audit/v2/workpapers — filter body via --file or empty)",
+	Short: "List workpapers (POST /api/audit/v2/workpapers — filter body via --file or empty; needs --confirm)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getClient()
+		// The vendor's documented workpaper list endpoint is
+		// POST /api/audit-management/v1/audit-workpapers/pages, not this path,
+		// and this path is also the one used by 'audit workpaper create'. It
+		// is not shown to be a read, so it is treated as a write (fail-safe).
+		c, _, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -45,10 +49,7 @@ var auditWPListCmd = &cobra.Command{
 			}
 			body = obj
 		}
-		// NOTE: this POSTs to the same path as 'audit workpaper create'. It is
-		// treated as a read-only filter query; verify against the OneTrust docs
-		// that /api/audit/v2/workpapers really is a list/search endpoint.
-		resp, err := c.Query(context.Background(), "/api/audit/v2/workpapers", body)
+		resp, err := c.Post(context.Background(), "/api/audit/v2/workpapers", body)
 		if err != nil {
 			return err
 		}

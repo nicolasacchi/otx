@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/nicolasacchi/otx/internal/client"
+	"github.com/nicolasacchi/otx/internal/config"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -19,7 +20,6 @@ import (
 // readOnlyPosts lists the commands that legitimately POST without being
 // writes (search / aggregate / query endpoints). Keyed by command path.
 var readOnlyPosts = map[string]string{
-	"otx audit workpaper list":     "/api/audit/v2/workpapers",
 	"otx auditlog activity search": "/api/audit/v1/activity/search",
 	"otx esg metric list":          "/api/esg-management/v1/metrics/metric-details",
 	"otx consent receipt list":     "/api/consent/v2/receipts",
@@ -297,7 +297,53 @@ func TestAuditWorkpaperListRejectsNonObjectFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	resetFlags(rootCmd)
-	rootCmd.SetArgs([]string{"audit", "workpaper", "list", "--file", file, "--base-url", "https://otx.invalid"})
+	rootCmd.SetArgs([]string{"audit", "workpaper", "list", "--file", file, "--dry-run", "--base-url", "https://otx.invalid"})
+	rootCmd.SetOut(io.Discard)
+	rootCmd.SetErr(io.Discard)
+	rt := &fakeRT{}
+	client.Transport = rt
+	defer func() { client.Transport = nil }()
+	err := rootCmd.Execute()
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) || apiErr.Kind != "validation" {
+		t.Fatalf("err = %v, want validation APIError (not a panic)", err)
+	}
+	if len(rt.reqs) != 0 {
+		t.Fatalf("sent %d requests for an invalid filter file", len(rt.reqs))
+	}
+}
+
+func TestConfigWritesHonourDryRun(t *testing.T) {
+	treeEnv(t)
+	cfgPath := config.ConfigPath()
+	cases := [][]string{
+		{"config", "add", "demo", "--api-key", "secret-value", "--base-url", "https://otx.invalid", "--dry-run"},
+		{"config", "remove", "demo", "--dry-run"},
+		{"config", "use", "demo", "--dry-run"},
+	}
+	for _, args := range cases {
+		resetFlags(rootCmd)
+		rootCmd.SetArgs(args)
+		rootCmd.SetOut(io.Discard)
+		rootCmd.SetErr(io.Discard)
+		err := Execute()
+		if err != nil {
+			t.Errorf("%v: err = %v, want nil (dry-run exits 0)", args, err)
+		}
+		if _, statErr := os.Stat(cfgPath); !os.IsNotExist(statErr) {
+			t.Fatalf("%v: config file exists after dry-run (stat err=%v)", args, statErr)
+		}
+	}
+}
+
+func TestESGMetricListRejectsNonObjectFile(t *testing.T) {
+	treeEnv(t)
+	file := filepath.Join(t.TempDir(), "arr.json")
+	if err := os.WriteFile(file, []byte(`[1,2]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resetFlags(rootCmd)
+	rootCmd.SetArgs([]string{"esg", "metric", "list", "--file", file, "--base-url", "https://otx.invalid"})
 	rootCmd.SetOut(io.Discard)
 	rootCmd.SetErr(io.Discard)
 	rt := &fakeRT{}
