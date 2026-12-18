@@ -57,7 +57,11 @@ var esgMetricListCmd = &cobra.Command{
 			if err != nil {
 				return err
 			}
-			body = parsed.(map[string]any)
+			obj, ok := parsed.(map[string]any)
+			if !ok {
+				return validationErr("--file %s must contain a JSON object (the metric filter body), got %T", esgMetricFile, parsed)
+			}
+			body = obj
 		}
 		resp, err := c.Query(context.Background(), "/api/esg-management/v1/metrics/metric-details", body)
 		if err != nil {
