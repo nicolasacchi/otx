@@ -33,7 +33,7 @@ var auditWPListCmd = &cobra.Command{
 		// POST /api/audit-management/v1/audit-workpapers/pages, not this path,
 		// and this path is also the one used by 'audit workpaper create'. It
 		// is not shown to be a read, so it is treated as a write (fail-safe).
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -53,7 +53,7 @@ var auditWPListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("audit.workpaper.list", flattenItems(json.RawMessage(resp)))
+		return printData("audit.workpaper.list", flattenItems(resp))
 	},
 }
 
@@ -70,7 +70,7 @@ var auditWPGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -78,7 +78,7 @@ var auditWPCreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Create a workpaper",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -90,7 +90,7 @@ var auditWPCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -137,7 +137,7 @@ var auditFindingGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -145,7 +145,7 @@ var auditFindingCreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Create a finding",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -157,7 +157,7 @@ var auditFindingCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -166,7 +166,7 @@ var auditFindingUpdateCmd = &cobra.Command{
 	Short: "Update a finding",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -178,7 +178,7 @@ var auditFindingUpdateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -201,7 +201,7 @@ var auditPlanListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -218,7 +218,7 @@ var auditPlanGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 

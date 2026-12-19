@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -67,7 +66,7 @@ var esgMetricListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("esg.metric.list", flattenItems(json.RawMessage(resp)))
+		return printData("esg.metric.list", flattenItems(resp))
 	},
 }
 
@@ -85,7 +84,7 @@ var esgMetricGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -125,7 +124,7 @@ var esgReportGenerateCmd = &cobra.Command{
 	Use:   "generate",
 	Short: "Trigger an ESG report generation job",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -137,7 +136,7 @@ var esgReportGenerateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -154,7 +153,7 @@ var esgReportExportCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 

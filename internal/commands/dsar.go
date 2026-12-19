@@ -68,7 +68,7 @@ var dsarReqGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -76,7 +76,7 @@ var dsarReqCreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Create a DSAR request (POST /api/dsar/requests)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -88,7 +88,7 @@ var dsarReqCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -97,7 +97,7 @@ var dsarReqCancelCmd = &cobra.Command{
 	Short: "Cancel a DSAR request (advances stage to CANCELLED)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -109,7 +109,7 @@ var dsarReqCancelCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -118,7 +118,7 @@ var dsarReqFieldsCmd = &cobra.Command{
 	Short: "Update custom fields on a request",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -130,7 +130,7 @@ var dsarReqFieldsCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -146,7 +146,7 @@ var dsarStageUpdateCmd = &cobra.Command{
 	Short: "Update the request stage (NEW/VERIFYING_IDENTITY/IN_PROGRESS/REJECTED/COMPLETE)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -158,7 +158,7 @@ var dsarStageUpdateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -191,7 +191,7 @@ var dsarSubtaskCompleteCmd = &cobra.Command{
 	Short: "Mark a subtask as completed",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -201,7 +201,7 @@ var dsarSubtaskCompleteCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -232,7 +232,7 @@ var dsarPollCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 

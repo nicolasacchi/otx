@@ -49,7 +49,7 @@ func TestRetry5xxOnlyForSafeMethods(t *testing.T) {
 			if err := tc.call(fastClient(srv.URL)); err == nil {
 				t.Fatal("expected error")
 			}
-			if hits.Load() != int32(tc.want) {
+			if hits.Load() != tc.want {
 				t.Fatalf("hits = %d, want %d", hits.Load(), tc.want)
 			}
 		})

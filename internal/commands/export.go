@@ -96,7 +96,7 @@ this tenant — that is a real per-tenant gate, not a bug in otx.`,
 		if err != nil {
 			return err
 		}
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -124,7 +124,7 @@ this tenant — that is a real per-tenant gate, not a bug in otx.`,
 		// Extract the job id defensively rather than assume a field name.
 		jobID := extractExportJobID(resp)
 		if !exportBulkAwait {
-			return printJSONValue(json.RawMessage(resp))
+			return printJSONValue(resp)
 		}
 		if jobID == "" {
 			return validationErr("create succeeded but the response has no runId/id/exportId to poll — cannot --await (response: %s)", string(resp))
@@ -142,7 +142,7 @@ this tenant — that is a real per-tenant gate, not a bug in otx.`,
 				return err
 			}
 		}
-		return printJSONValue(json.RawMessage(final))
+		return printJSONValue(final)
 	},
 }
 
@@ -160,7 +160,7 @@ var exportBulkStatusCmd = &cobra.Command{
 			return err
 		}
 		printExportSummary(body)
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -262,7 +262,7 @@ var exportPollCmd = &cobra.Command{
 			return err
 		}
 		printExportSummary(body)
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -705,7 +705,7 @@ func fetchPresigned(urlStr string, headers map[string]string) (body []byte, retr
 	if err != nil {
 		return nil, true, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
 		return nil, resp.StatusCode == 429 || resp.StatusCode >= 500,
 			&client.APIError{Status: resp.StatusCode, Kind: "api_error", Detail: "presigned download failed"}

@@ -72,7 +72,7 @@ var consentReceiptCreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Create a consent receipt (POST /request/v1/consentreceipts/identified)",
 	RunE: runE(func() error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -84,7 +84,7 @@ var consentReceiptCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	}),
 }
 
@@ -94,7 +94,7 @@ var consentReceiptBulkCmd = &cobra.Command{
 	Use:   "bulk",
 	Short: "Bulk-import consent receipts (POST /request/v1/consentreceipts/bulk)",
 	RunE: runE(func() error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -106,7 +106,7 @@ var consentReceiptBulkCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	}),
 }
 
@@ -152,7 +152,7 @@ var consentGroupSettingsCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	}),
 }
 
@@ -265,7 +265,7 @@ func init() {
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	}
 	consentGroupGetCmd.RunE = func(cmd *cobra.Command, args []string) error {
 		c, _, err := getClient()
@@ -276,7 +276,7 @@ func init() {
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	}
 	consentPurposeGetCmd.RunE = func(cmd *cobra.Command, args []string) error {
 		c, _, err := getClient()
@@ -287,7 +287,7 @@ func init() {
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	}
 	consentSubjectGetCmd.RunE = func(cmd *cobra.Command, args []string) error {
 		c, _, err := getClient()
@@ -298,7 +298,7 @@ func init() {
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	}
 
 	consentReceiptCmd.AddCommand(consentReceiptListCmd, consentReceiptGetCmd, consentReceiptCreateCmd, consentReceiptBulkCmd)
@@ -330,20 +330,6 @@ func readJSONFile(path string) (any, error) {
 		return nil, &client.APIError{Kind: "validation", Detail: "invalid JSON: " + err.Error()}
 	}
 	return body, nil
-}
-
-// getPathJSON is a thin helper for GET-then-print-JSON commands without table
-// definitions (kept for one-liners).
-func getPathJSON(path string) error {
-	c, _, err := getClient()
-	if err != nil {
-		return err
-	}
-	body, err := c.Get(context.Background(), path, nil)
-	if err != nil {
-		return err
-	}
-	return printJSONValue(json.RawMessage(body))
 }
 
 func paginateOpts(limit int) clientPageOpts {

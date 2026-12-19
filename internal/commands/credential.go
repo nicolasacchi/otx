@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -44,7 +43,7 @@ var credClientCreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Create a new OAuth client credential pair",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -56,7 +55,7 @@ var credClientCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -65,7 +64,7 @@ var credClientDeleteCmd = &cobra.Command{
 	Short: "Delete an OAuth client credential",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -107,7 +106,7 @@ var credAPIKeyCreateCmd = &cobra.Command{
 	Short: "Create a legacy API key (emits a deprecation warning)",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		fmt.Fprintln(os.Stderr, "⚠  Legacy API keys are deprecated — prefer OAuth client credentials.")
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -119,7 +118,7 @@ var credAPIKeyCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -128,7 +127,7 @@ var credAPIKeyDeleteCmd = &cobra.Command{
 	Short: "Delete a legacy API key",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}

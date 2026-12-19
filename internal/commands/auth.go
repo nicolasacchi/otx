@@ -114,7 +114,7 @@ var authTokenValidateCmd = &cobra.Command{
 			"ok":       true,
 			"project":  creds.ProjectName,
 			"base_url": creds.BaseURL,
-			"raw":      json.RawMessage(body),
+			"raw":      body,
 		})
 	},
 }
