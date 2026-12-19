@@ -43,7 +43,7 @@ func (e *APIError) Error() string {
 //	0 ok
 //	1 generic
 //	2 auth          (401, 403)
-//	3 validation    (400)
+//	3 validation    (400, 409, 422)
 //	4 not-found     (404)
 //	5 rate-limit    (429)
 //	6 deprecated / unsupported / write-locked
@@ -64,7 +64,7 @@ func (e *APIError) ExitCode() int {
 	}
 	// Everything else — the shared guard kinds (write_locked / deprecated_endpoint
 	// / not_publicly_documented → 6, async_timeout → 7) and the HTTP-status
-	// fallback (401/403→2, 400→3, 404→4, 429→5, else 1) — delegates to the single
+	// fallback (401/403→2, 400/409/422→3, 404→4, 429→5, else 1) — delegates to the single
 	// fleet source of truth.
 	return cierrors.ExitCodeFor(e.Status, e.Kind)
 }
@@ -82,7 +82,7 @@ func hintForCode(code string) string {
 
 func kindForStatus(status int) string {
 	switch status {
-	case 400:
+	case 400, 409, 422:
 		return "validation"
 	case 401:
 		return "auth_failed"
@@ -101,8 +101,10 @@ func kindForStatus(status int) string {
 
 func hintForStatus(status int) string {
 	switch status {
-	case 400:
+	case 400, 422:
 		return "request body or query rejected — check field shapes and required params"
+	case 409:
+		return "request conflicts with the current state of the resource — re-read it and retry"
 	case 401:
 		return "auth failed — check client_id/client_secret or run 'otx config doctor'"
 	case 403:

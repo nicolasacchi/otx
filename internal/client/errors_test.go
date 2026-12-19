@@ -27,6 +27,8 @@ func TestAPIError_ExitCode(t *testing.T) {
 		{"status 401", APIError{Status: 401}, 2},
 		{"status 403", APIError{Status: 403}, 2},
 		{"status 400", APIError{Status: 400}, 3},
+		{"status 409", APIError{Status: 409}, 3},
+		{"status 422", APIError{Status: 422}, 3},
 		{"status 404", APIError{Status: 404}, 4},
 		{"status 429", APIError{Status: 429}, 5},
 		{"status 500", APIError{Status: 500}, 1},
