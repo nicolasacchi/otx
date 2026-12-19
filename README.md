@@ -208,7 +208,7 @@ otx risk it-risk {list,get,create,update}
 ### `otx audit` / `otx incident` / `otx policy`
 
 ```bash
-otx audit workpaper {list,get,create}
+otx audit workpaper {list,get,create}   # list is a POST under the hood: needs --confirm (or --dry-run to preview)
 otx audit finding {list,get,create,update}
 otx audit plan {list,get}
 
@@ -290,7 +290,7 @@ otx coi approval {list,approve}
 | 0 | Success |
 | 1 | Generic / network |
 | 2 | Auth failed / forbidden scope |
-| 3 | Validation error (400) |
+| 3 | Validation error (400, 409, 422) |
 | 4 | Not found (404) |
 | 5 | Rate limited (429) |
 | 6 | Deprecated endpoint / not publicly documented / write-locked |
