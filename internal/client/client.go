@@ -187,7 +187,7 @@ func (c *Client) doRequestWithBody(ctx context.Context, method, rawURL string, b
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	elapsed := time.Since(start)
 
 	respBody, err := io.ReadAll(resp.Body)
@@ -296,7 +296,7 @@ func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyByt
 
 		// Refresh-once on 401 in case the cached bearer is stale.
 		if resp.StatusCode == http.StatusUnauthorized && !retriedAuth {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			retriedAuth = true
 			c.tokens.Invalidate()
 			if c.verbose {
@@ -306,7 +306,7 @@ func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyByt
 		}
 
 		if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && safe) {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if attempt == c.maxRetries {
 				return nil, &APIError{
 					Status: resp.StatusCode,

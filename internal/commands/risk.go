@@ -56,7 +56,7 @@ var itRiskGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -64,7 +64,7 @@ var itRiskCreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Create a risk",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -76,7 +76,7 @@ var itRiskCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -85,7 +85,7 @@ var itRiskUpdateCmd = &cobra.Command{
 	Short: "Update a risk",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -97,7 +97,7 @@ var itRiskUpdateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 

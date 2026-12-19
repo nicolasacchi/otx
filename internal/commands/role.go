@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 
 	"github.com/spf13/cobra"
@@ -42,7 +41,7 @@ var roleAssignCmd = &cobra.Command{
 	Short: "Assign a role to a user (--user)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -64,7 +63,7 @@ var roleAssignCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -73,7 +72,7 @@ var roleRevokeCmd = &cobra.Command{
 	Short: "Revoke a role assignment",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -116,7 +115,7 @@ var scopeGrantCmd = &cobra.Command{
 	Short: "Grant a scope to a role",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -126,7 +125,7 @@ var scopeGrantCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -135,7 +134,7 @@ var scopeRevokeCmd = &cobra.Command{
 	Short: "Revoke a scope from a role",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}

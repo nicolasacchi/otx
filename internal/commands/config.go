@@ -196,7 +196,7 @@ var configDoctorCmd = &cobra.Command{
 		scopes, scopeErr := c.Get(context.Background(), "/api/access/v1/oauth/scopes", nil)
 		switch {
 		case scopeErr == nil:
-			report["scopes"] = map[string]any{"ok": true, "raw": json.RawMessage(scopes)}
+			report["scopes"] = map[string]any{"ok": true, "raw": scopes}
 		case scopesUnavailable(scopeErr):
 			report["scopes"] = map[string]any{
 				"ok":        false,

@@ -21,10 +21,9 @@ var dmInvCmd = &cobra.Command{
 }
 
 var (
-	invType        string
-	invCreateFile  string
-	invUpdateFile  string
-	invExternalRef string
+	invType       string
+	invCreateFile string
+	invUpdateFile string
 )
 
 var dmInvListCmd = &cobra.Command{
@@ -64,7 +63,7 @@ var dmInvGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -75,7 +74,7 @@ var dmInvCreateCmd = &cobra.Command{
 		if invType == "" {
 			return validationErr("--type required")
 		}
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -87,7 +86,7 @@ var dmInvCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -99,7 +98,7 @@ var dmInvUpdateCmd = &cobra.Command{
 		if invType == "" {
 			return validationErr("--type required")
 		}
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -111,7 +110,7 @@ var dmInvUpdateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -123,7 +122,7 @@ var dmInvDeleteCmd = &cobra.Command{
 		if invType == "" {
 			return validationErr("--type required")
 		}
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -142,7 +141,7 @@ var dmInvUpsertCmd = &cobra.Command{
 		if invType == "" {
 			return validationErr("--type required")
 		}
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -154,7 +153,7 @@ var dmInvUpsertCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -181,7 +180,7 @@ var dmLinkListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -195,7 +194,7 @@ var dmLinkAddCmd = &cobra.Command{
 		if invType == "" {
 			return validationErr("--type required")
 		}
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -207,7 +206,7 @@ var dmLinkAddCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -219,7 +218,7 @@ var dmLinkRemoveCmd = &cobra.Command{
 		if invType == "" {
 			return validationErr("--type required")
 		}
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -241,7 +240,7 @@ var dmRopaGenerateCmd = &cobra.Command{
 	Use:   "generate",
 	Short: "Trigger a RoPA regeneration",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -249,7 +248,7 @@ var dmRopaGenerateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -265,7 +264,7 @@ var dmRopaExportCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -298,7 +297,7 @@ var dmClassCreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Create a data classification",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -310,7 +309,7 @@ var dmClassCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -323,7 +322,7 @@ var dmCatCreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Create a data category",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -335,7 +334,7 @@ var dmCatCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -361,7 +360,7 @@ var dmSchemaGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -380,7 +379,7 @@ var dmSchemaAttrListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -393,7 +392,7 @@ var dmSchemaAttrAddCmd = &cobra.Command{
 		if invType == "" {
 			return validationErr("--type required")
 		}
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -405,7 +404,7 @@ var dmSchemaAttrAddCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -418,7 +417,7 @@ var dmSchemaAttrActivateCmd = &cobra.Command{
 		if invType == "" {
 			return validationErr("--type required")
 		}
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -430,7 +429,7 @@ var dmSchemaAttrActivateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 

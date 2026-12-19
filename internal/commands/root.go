@@ -1,7 +1,6 @@
 package commands
 
 import (
-	"context"
 	"errors"
 	"fmt"
 
@@ -12,7 +11,6 @@ import (
 )
 
 var (
-	version          = "dev"
 	clientIDFlag     string
 	clientSecretFlag string
 	apiKeyFlag       string
@@ -53,7 +51,6 @@ Usage examples:
 
 // SetVersion injects the build-time version string.
 func SetVersion(v string) {
-	version = v
 	rootCmd.Version = v
 }
 
@@ -75,15 +72,16 @@ func getClient() (*client.Client, *config.Credentials, error) {
 // getWriteClient builds a write-mode client. Requires --confirm (or --dry-run, which only previews) AND write
 // credentials (either via flags, OTX_WRITE_CLIENT_* env, or write_client_id in
 // config). Returns a write_locked APIError when --confirm is missing.
-func getWriteClient() (*client.Client, *config.Credentials, error) {
+func getWriteClient() (*client.Client, error) {
 	if !confirmFlag && !dryRunFlag {
-		return nil, nil, &client.APIError{
+		return nil, &client.APIError{
 			Kind:   "write_locked",
 			Detail: "write operation requires --confirm (or --yes)",
 			Hint:   "re-run with --confirm/--yes (use --dry-run to preview) and ensure OTX_WRITE_CLIENT_ID/SECRET (or write_client_id in config) are set",
 		}
 	}
-	return loadClient(true)
+	c, _, err := loadClient(true)
+	return c, err
 }
 
 func loadClient(writeMode bool) (*client.Client, *config.Credentials, error) {
@@ -134,10 +132,6 @@ func printData(command string, data []byte) error {
 func printJSONValue(v any) error {
 	return output.PrintJSONValue(v)
 }
-
-// ctx returns a request context. Cobra commands should pass this to the client
-// so that signals propagate.
-func ctx() context.Context { return context.Background() }
 
 // runE wraps a command runner so panics from missing creds surface cleanly.
 func runE(fn func() error) func(cmd *cobra.Command, args []string) error {

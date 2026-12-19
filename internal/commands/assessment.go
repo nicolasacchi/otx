@@ -21,7 +21,6 @@ var (
 	assessListStage    string
 	assessLinkFile     string
 	assessRiskFile     string
-	assessAttachFile   string
 	assessAttachPath   string
 )
 
@@ -62,7 +61,7 @@ var assessGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -70,7 +69,7 @@ var assessLaunchCmd = &cobra.Command{
 	Use:   "launch",
 	Short: "Launch an assessment (POST /api/assessment/v2/assessments)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -82,7 +81,7 @@ var assessLaunchCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -99,7 +98,7 @@ var assessExportCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -123,7 +122,7 @@ var assessWFGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -132,7 +131,7 @@ var assessSubmitCmd = &cobra.Command{
 	Short: "Submit assessment for review (Draft → Under Review)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -140,7 +139,7 @@ var assessSubmitCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -149,7 +148,7 @@ var assessCompleteCmd = &cobra.Command{
 	Short: "Complete review (Under Review → Completed)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -157,7 +156,7 @@ var assessCompleteCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -181,7 +180,7 @@ var assessResultListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -205,7 +204,7 @@ var assessLinkListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -214,7 +213,7 @@ var assessLinkAddCmd = &cobra.Command{
 	Short: "Add a manual link to another assessment",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -226,7 +225,7 @@ var assessLinkAddCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -250,7 +249,7 @@ var assessRiskListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -259,7 +258,7 @@ var assessRiskCreateCmd = &cobra.Command{
 	Short: "Create a risk on this assessment",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -271,7 +270,7 @@ var assessRiskCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -287,7 +286,7 @@ var assessAttachUploadCmd = &cobra.Command{
 	Short: "Upload an attachment (max 64MB)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -304,7 +303,7 @@ var assessAttachUploadCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 

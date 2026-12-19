@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 
 	"github.com/nicolasacchi/otx/internal/client"
@@ -29,7 +28,7 @@ var coiDisclosureSubmitCmd = &cobra.Command{
 	Use:   "submit",
 	Short: "Submit a disclosure (best-effort)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -44,7 +43,7 @@ var coiDisclosureSubmitCmd = &cobra.Command{
 			}
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -83,7 +82,7 @@ var coiDisclosureGetCmd = &cobra.Command{
 			}
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -109,7 +108,7 @@ var coiApprovalListCmd = &cobra.Command{
 			}
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -118,7 +117,7 @@ var coiApprovalApproveCmd = &cobra.Command{
 	Short: "Approve a CoI disclosure (best-effort)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -130,7 +129,7 @@ var coiApprovalApproveCmd = &cobra.Command{
 			}
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 

@@ -61,7 +61,7 @@ var tprmVendorGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -69,7 +69,7 @@ var tprmVendorCreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Create a vendor",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -81,7 +81,7 @@ var tprmVendorCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -90,7 +90,7 @@ var tprmVendorUpdateCmd = &cobra.Command{
 	Short: "Update a vendor (PUT)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -102,7 +102,7 @@ var tprmVendorUpdateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -111,7 +111,7 @@ var tprmVendorDeleteCmd = &cobra.Command{
 	Short: "Delete a vendor",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -127,7 +127,7 @@ var tprmVendorLinkChildCmd = &cobra.Command{
 	Short: "Link a vendor as a child of another vendor",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -136,7 +136,7 @@ var tprmVendorLinkChildCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -153,7 +153,7 @@ var tprmAssessLaunchCmd = &cobra.Command{
 	Use:   "launch",
 	Short: "Launch a vendor assessment",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -165,7 +165,7 @@ var tprmAssessLaunchCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -206,7 +206,7 @@ var tprmAssessGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -215,7 +215,7 @@ var tprmAssessSubmitCmd = &cobra.Command{
 	Short: "Submit assessment (Draft → Under Review)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -223,7 +223,7 @@ var tprmAssessSubmitCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -232,7 +232,7 @@ var tprmAssessCompleteCmd = &cobra.Command{
 	Short: "Complete (Under Review → Completed)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -240,7 +240,7 @@ var tprmAssessCompleteCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -257,7 +257,7 @@ var tprmQSendCmd = &cobra.Command{
 	Use:   "send",
 	Short: "Send a questionnaire (launches an assessment from a template)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -269,7 +269,7 @@ var tprmQSendCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -286,7 +286,7 @@ var tprmQResponsesCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -296,7 +296,7 @@ var tprmQQRACmd = &cobra.Command{
 	Use:   "qra-suggest",
 	Short: "Request AI Questionnaire Response Automation suggestions",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -308,7 +308,7 @@ var tprmQQRACmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -332,7 +332,7 @@ var tprmScoreGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 

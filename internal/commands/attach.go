@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -30,7 +29,7 @@ var attachUploadCmd = &cobra.Command{
 	Use:   "upload",
 	Short: "Upload a file (multipart, max 64MB) — returns Id + downloadUrl",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -52,7 +51,7 @@ var attachUploadCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -118,7 +117,7 @@ func streamToOutput(c *client.Client, presigned, outPath string) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
 		return &client.APIError{Status: resp.StatusCode, Kind: "api_error", Detail: "presigned download failed"}
 	}
@@ -128,7 +127,7 @@ func streamToOutput(c *client.Client, presigned, outPath string) error {
 		if err != nil {
 			return err
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		w = f
 	}
 	_, err = io.Copy(w, resp.Body)

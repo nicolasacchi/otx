@@ -33,7 +33,7 @@ var ucpmPrefGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -43,7 +43,7 @@ var ucpmPrefUpdateCmd = &cobra.Command{
 	Use:   "update",
 	Short: "Update preferences (POST /api/consent/v2/preferences)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -55,7 +55,7 @@ var ucpmPrefUpdateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -79,7 +79,7 @@ var ucpmSubjectGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -89,7 +89,7 @@ var ucpmSubjectCreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Create / upsert a UCPM data subject (v4)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -101,7 +101,7 @@ var ucpmSubjectCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 

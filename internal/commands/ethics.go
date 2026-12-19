@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 
 	"github.com/nicolasacchi/otx/internal/client"
@@ -67,7 +66,7 @@ var ethicsCaseGetCmd = &cobra.Command{
 			}
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 
@@ -78,7 +77,7 @@ var ethicsCaseUpdateCmd = &cobra.Command{
 	Short: "Update a case (best-effort)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getWriteClient()
+		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
@@ -93,7 +92,7 @@ var ethicsCaseUpdateCmd = &cobra.Command{
 			}
 			return err
 		}
-		return printJSONValue(json.RawMessage(resp))
+		return printJSONValue(resp)
 	},
 }
 
@@ -119,7 +118,7 @@ var ethicsHotlineGetCmd = &cobra.Command{
 			}
 			return err
 		}
-		return printJSONValue(json.RawMessage(body))
+		return printJSONValue(body)
 	},
 }
 

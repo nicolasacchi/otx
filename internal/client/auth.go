@@ -111,7 +111,7 @@ func (p *TokenProvider) refreshLocked(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", &APIError{Kind: "auth_failed", Detail: fmt.Sprintf("token request failed: %v", err), Hint: "verify OTX_BASE_URL reachability"}
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

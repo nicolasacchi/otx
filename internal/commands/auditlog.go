@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/spf13/cobra"
 )
@@ -64,7 +63,7 @@ var auditActivitySearchCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("auditlog.activity.search", flattenItems(json.RawMessage(resp)))
+		return printData("auditlog.activity.search", flattenItems(resp))
 	},
 }
 
