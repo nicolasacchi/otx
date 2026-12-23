@@ -46,9 +46,12 @@ otx config doctor   # token exchange + scope discovery probe
 
 ### Write safety
 
-`POST` / `PUT` / `PATCH` / `DELETE` commands refuse to run without `--confirm` (alias `--yes`)
-**and** a write-scoped credential pair (`write_client_id`/`write_client_secret`
+`POST` / `PUT` / `PATCH` / `DELETE` commands refuse to run without `--confirm` (alias `--yes`).
+They use the write-scoped credential pair (`write_client_id`/`write_client_secret`
 in the config profile, or `OTX_WRITE_CLIENT_ID`/`OTX_WRITE_CLIENT_SECRET` env).
+If none is set, they use the normal pair: otx does not stop the write, and
+OneTrust refuses it only if that pair has no write scope. An API key is used for
+reads and writes alike.
 Without `--confirm` you get `kind:write_locked` (exit 6). With `--confirm` but
 read-only credentials you get `kind:forbidden_scope` (exit 2).
 With `--dry-run` (alone, no `--confirm` needed) a write prints `{dry_run, method, url, body}`
