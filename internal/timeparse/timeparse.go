@@ -1,9 +1,10 @@
-// Package timeparse converts user-supplied time strings into Unix milliseconds.
+// Package timeparse converts user-supplied time strings into a UTC time.
 // Accepted forms:
 //
 //	"" / "now"      → current time
-//	"5m" / "1h"      → relative past offset
-//	"now-2h"         → relative past offset (explicit form)
+//	"5m" / "1h" / "7d" → relative past offset
+//	"now-2h" / "now-7d" → relative past offset (explicit form)
+//	date             → "2026-05-19", 00:00 UTC
 //	RFC3339          → "2026-05-19T10:00:00Z"
 //	epoch (seconds)  → "1747652400"
 //	epoch (millis)   → "1747652400000"
@@ -16,46 +17,40 @@ import (
 	"time"
 )
 
-// ParseMillis returns Unix milliseconds for the given expression.
-func ParseMillis(expr string) (int64, error) {
-	t, err := Parse(expr)
-	if err != nil {
-		return 0, err
+// duration is time.ParseDuration plus whole days ("7d").
+func duration(s string) (time.Duration, error) {
+	if n, ok := strings.CutSuffix(s, "d"); ok {
+		if days, err := strconv.Atoi(n); err == nil {
+			return time.Duration(days) * 24 * time.Hour, nil
+		}
 	}
-	return t.UnixMilli(), nil
+	return time.ParseDuration(s)
 }
 
-// Parse returns a time.Time for the given expression.
-func Parse(expr string) (time.Time, error) {
-	now := time.Now().UTC()
+// Parse returns the UTC time for the given expression, relative to now.
+func Parse(expr string, now time.Time) (time.Time, error) {
+	now = now.UTC()
 	s := strings.TrimSpace(expr)
 	if s == "" || s == "now" {
 		return now, nil
 	}
 	if strings.HasPrefix(s, "now-") {
-		d, err := time.ParseDuration(strings.TrimPrefix(s, "now-"))
+		d, err := duration(strings.TrimPrefix(s, "now-"))
 		if err != nil {
 			return time.Time{}, fmt.Errorf("invalid duration in %q: %w", s, err)
 		}
 		return now.Add(-d), nil
 	}
 	if strings.HasPrefix(s, "now+") {
-		d, err := time.ParseDuration(strings.TrimPrefix(s, "now+"))
+		d, err := duration(strings.TrimPrefix(s, "now+"))
 		if err != nil {
 			return time.Time{}, fmt.Errorf("invalid duration in %q: %w", s, err)
 		}
 		return now.Add(d), nil
 	}
 	// Bare durations interpreted as past offset.
-	if d, err := time.ParseDuration(s); err == nil {
+	if d, err := duration(s); err == nil {
 		return now.Add(-d), nil
-	}
-	// Day-precision duration (Go's time.ParseDuration doesn't accept "d").
-	if strings.HasSuffix(s, "d") {
-		days, err := strconv.Atoi(strings.TrimSuffix(s, "d"))
-		if err == nil {
-			return now.Add(-time.Duration(days) * 24 * time.Hour), nil
-		}
 	}
 	// Try RFC3339 (with and without sub-second).
 	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02"} {

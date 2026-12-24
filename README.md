@@ -72,14 +72,20 @@ method; `Retry-After` waits are capped at 60s.
 | `--project` | (default profile) | Named profile from config |
 | `--json` | auto on pipe | Force JSON output |
 | `--jq` | — | gjson path filter (NOT real jq) |
-| `--from`, `--to` | — | Time-range bounds (`1h`, `7d`, `now-2h`, RFC3339, epoch) |
 | `--limit` | 50 | Max rows of a paginated list (0 = unlimited) |
 | `--rows` | — | Another form of `--limit`: N rows, or 0 for all when `--limit` is not given |
 | `--quiet` | false | No notes on stderr |
 | `--confirm`, `--yes` | false | Required for any write (`--yes` is an alias) |
 | `--dry-run` | false | Print the intended write (method, URL, body) and exit 0 without sending it; reads still run |
 | `--verbose` | false | Log requests/responses to stderr |
-| `--timing` | false | Print per-request timing |
+| `--timing` | false | Print the duration of each HTTP request to stderr, retries and token requests included (`timing: GET <url without query> 200 123ms`) |
+
+Time ranges: `consent receipt list`, `auditlog login-history` and
+`auditlog activity search` take `--from` and `--to` as `1h`, `7d`, `now-2h`,
+`2026-05-19` (00:00 UTC), RFC3339 or an epoch, and send them as UTC. `--from`
+alone ends now. An invalid value stops the command with exit code 3. Other
+commands do not have these flags, except for `export bulk create` (yyyy-mm-dd)
+and `esg metric list` (reporting periods).
 
 ## Commands
 
@@ -94,6 +100,9 @@ concurrently with its own error envelope on failure (so a partial outage
 doesn't abort the call). Sections: `consent_receipts`, `dsar_open`,
 `assessment_under_review`, `incidents_recent`, `vendors`, `webhooks`, `auth`
 (token expires_in), `scopes` (count granted).
+
+The API gives no total for consent receipts, so otx counts them: above 1000 the
+section has `"total": 1000, "more": true`.
 
 
 
@@ -124,7 +133,7 @@ otx auth scopes check <scope> # boolean check for one scope
 
 ```bash
 otx consent receipt list --from 24h
-otx consent receipt list --data-subject-id <id>
+otx consent receipt list --data-subject-id <identifier>   # not together with --from/--to
 otx consent receipt get <data-subject-id>
 otx consent receipt create --file body.json --confirm     # POST /request/v1/consentreceipts/identified
 otx consent receipt bulk   --file body.json --confirm     # POST /request/v1/consentreceipts/bulk
@@ -252,13 +261,13 @@ otx webhook event {list,replay}
 ```bash
 otx attach upload --file evidence.pdf --confirm     # max 64MB
 otx attach download <id> --out file.bin
-otx attach subject-zip <data-subject-id>            # downloads .zip
+otx attach subject-zip <data-subject-id>            # downloads .zip (or --data-subject-id <id>)
 
 otx export bulk create --type CONSENT_RECEIPTS --from 2026-05-01 --to 2026-05-19 \
                        --await --out receipts.csv --confirm
 otx export bulk status <id>
 otx export bulk download <id> --out file.csv
-otx export poll <id> --timeout 30m
+otx export poll <id> --timeout 30m                  # exit 1 when the job failed, expired or was cancelled
 
 otx auditlog login-history --from 24h
 otx auditlog activity search --user <id> --action modified
@@ -291,12 +300,18 @@ otx coi approval {list,approve}
   says `note: showing 50 of 120 rows, more exist; ...`. When the API itself stops
   before its own total, the note says so instead. `--quiet` hides the note.
 
+- **Jobs that do not complete**: `export poll`, `export bulk create --await`,
+  `discovery poll` and `dsar poll` print the job on stdout and exit with 1. Only
+  COMPLETED is a success; for a DSAR a rejected request is not one either.
+- **Consent receipts** come newest first. The API holds the last 90 days and
+  accepts 24 hours per request, so otx reads a longer range day by day.
+
 ## Exit codes
 
 | Code | Meaning |
 |------|---------|
 | 0 | Success |
-| 1 | Generic / network |
+| 1 | Generic / network; an awaited job that did not complete |
 | 2 | Auth failed / forbidden scope |
 | 3 | Validation error (400, 409, 422) |
 | 4 | Not found (404) |

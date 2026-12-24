@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/nicolasacchi/otx/internal/async"
 	"github.com/nicolasacchi/otx/internal/client"
 	"github.com/tidwall/gjson"
 )
@@ -36,6 +37,20 @@ func renderScopesUnavailable() error {
 		"detail":    "OneTrust scope-discovery endpoint (/api/access/v1/oauth/scopes) is not available on this tenant",
 		"hint":      "inspect granted scopes in the OneTrust UI: Global Settings → Access Management → Client Credentials",
 	})
+}
+
+// printFailedJob prints a job that ended without completing, and returns err so
+// that the exit code is not 0. Any other error is returned as it is.
+func printFailedJob(job json.RawMessage, err error) error {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) || apiErr.Kind != async.KindJobFailed {
+		return err
+	}
+	if perr := printJSONValue(job); perr != nil {
+		return perr
+	}
+	apiErr.Printed = true
+	return apiErr
 }
 
 // flattenItems normalizes a OneTrust paged response (which may use

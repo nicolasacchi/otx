@@ -12,6 +12,9 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+// KindJobFailed is the error kind of a job that ended without completing.
+const KindJobFailed = "job_failed"
+
 // Options configures Wait.
 type Options struct {
 	Interval       time.Duration // poll cadence; default 5s
@@ -23,7 +26,8 @@ type Options struct {
 
 // Wait polls jobURL (must be absolute or tenant-relative) until the response's
 // status matches one of TerminalStates, the timeout fires, or the context is
-// cancelled.
+// cancelled. A job that ended in any state but COMPLETE(D) is returned together
+// with a KindJobFailed error.
 func Wait(ctx context.Context, c *client.Client, jobURL string, opts Options) (json.RawMessage, error) {
 	if opts.Interval == 0 {
 		opts.Interval = 5 * time.Second
@@ -35,7 +39,7 @@ func Wait(ctx context.Context, c *client.Client, jobURL string, opts Options) (j
 		opts.StatusField = "status"
 	}
 	if len(opts.TerminalStates) == 0 {
-		opts.TerminalStates = []string{"COMPLETED", "COMPLETE", "FAILED", "ERROR", "EXPIRED", "CANCELLED"}
+		opts.TerminalStates = []string{"COMPLETED", "COMPLETE", "FAILED", "ERROR", "EXPIRED", "CANCELLED", "CANCELED"}
 	}
 
 	deadline := time.Now().Add(opts.Timeout)
@@ -54,7 +58,13 @@ func Wait(ctx context.Context, c *client.Client, jobURL string, opts Options) (j
 		state := gjson.GetBytes(body, opts.StatusField).String()
 		for _, term := range opts.TerminalStates {
 			if equalFold(state, term) {
-				return body, nil
+				if equalFold(state, "COMPLETED") || equalFold(state, "COMPLETE") {
+					return body, nil
+				}
+				return body, &client.APIError{
+					Kind:   KindJobFailed,
+					Detail: fmt.Sprintf("%s ended as %q", jobURL, state),
+				}
 			}
 		}
 

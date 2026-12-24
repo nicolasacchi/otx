@@ -45,7 +45,7 @@ func NewTokenProvider(baseURL, clientID, clientSecret string, verbose bool) *Tok
 		baseURL:      strings.TrimRight(baseURL, "/"),
 		clientID:     clientID,
 		clientSecret: clientSecret,
-		http:         &http.Client{Timeout: tokenTimeout},
+		http:         &http.Client{Timeout: tokenTimeout, Transport: Timed(nil)},
 		verbose:      verbose,
 	}
 }
@@ -58,7 +58,7 @@ func NewStaticTokenProvider(baseURL, apiKey string, verbose bool) *TokenProvider
 	return &TokenProvider{
 		baseURL:     strings.TrimRight(baseURL, "/"),
 		staticToken: apiKey,
-		http:        &http.Client{Timeout: tokenTimeout},
+		http:        &http.Client{Timeout: tokenTimeout, Transport: Timed(nil)},
 		verbose:     verbose,
 	}
 }

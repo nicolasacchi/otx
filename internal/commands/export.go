@@ -78,6 +78,7 @@ The cookie-banner (anonymous) receipts are ANONYMOUS_RECEIPTS; on tenants
 where they live there, COOKIE_RECEIPTS returns 0 rows. Only one job per
 export type can run at a time.
 
+--await exits with 1, and downloads nothing, when the job did not complete.
 With --await, --out FILE downloads all parts merged into one CSV and
 --out-dir DIR keeps the raw parts (same semantics as 'export bulk download';
 the row count is verified against recordCount).
@@ -133,7 +134,7 @@ this tenant — that is a real per-tenant gate, not a bug in otx.`,
 			exportJobsPath+"/"+url.PathEscape(jobID),
 			async.Options{Interval: exportBulkInterval, Timeout: exportBulkTimeout})
 		if err != nil {
-			return err
+			return printFailedJob(final, err)
 		}
 		printExportSummary(final)
 		if exportBulkOut != "" || exportBulkOutDir != "" {
@@ -248,7 +249,10 @@ func runDownload(c *client.Client, runID string, merge bool, out string) error {
 var exportPollCmd = &cobra.Command{
 	Use:   "poll <export-id>",
 	Short: "Block until an export job finishes",
-	Args:  cobra.ExactArgs(1),
+	Long: `Block until an export job finishes, and print it. The exit code is 0 only when
+the job completed: a failed, expired or cancelled job is printed too, but the
+command exits with 1.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, _, err := getClient()
 		if err != nil {
@@ -258,7 +262,7 @@ var exportPollCmd = &cobra.Command{
 			exportJobsPath+"/"+url.PathEscape(args[0]),
 			async.Options{Interval: exportBulkInterval, Timeout: exportBulkTimeout})
 		if err != nil {
-			return err
+			return printFailedJob(body, err)
 		}
 		printExportSummary(body)
 		return printJSONValue(body)
@@ -403,7 +407,7 @@ var (
 	partAttempts       = 5
 	partRetryBase      = 500 * time.Millisecond
 	downloadConcurrent = 6
-	partHTTPClient     = &http.Client{Timeout: 3 * time.Minute}
+	partHTTPClient     = &http.Client{Timeout: 3 * time.Minute, Transport: client.Timed(nil)}
 )
 
 // exportDownloadOpts selects the output mode of downloadExportJob.

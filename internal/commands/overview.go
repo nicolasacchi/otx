@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nicolasacchi/otx/internal/timeparse"
 	"github.com/spf13/cobra"
 	"github.com/tidwall/gjson"
 )
@@ -18,7 +19,7 @@ returns a single rolled-up JSON object. Useful as a "is anything on fire?"
 snapshot or a daily-changelog data source.
 
 Sections (each runs concurrently with its own error envelope on failure):
-  consent       — receipt count over the last --window
+  consent       — receipt count over the last --window (up to 1000, then "more": true)
   dsar          — open requests (NEW + VERIFYING_IDENTITY + IN_PROGRESS counts)
   assessment    — under-review + pending counts
   incident      — recently created
@@ -35,12 +36,21 @@ envelope under the section name (e.g. "dsar_error": {...}).`,
 var overviewWindow string
 
 func init() {
-	overviewCmd.Flags().StringVar(&overviewWindow, "window", "24h", "Time window used for consent/incident/auditlog sections")
+	overviewCmd.Flags().StringVar(&overviewWindow, "window", "24h", "Time window of the consent and incident sections (e.g. 24h, 7d)")
 	overviewCmd.RunE = runOverview
 	rootCmd.AddCommand(overviewCmd)
 }
 
+// overviewMaxReceipts bounds the receipts read to count them: the API gives no
+// total.
+const overviewMaxReceipts = 1000
+
 func runOverview(cmd *cobra.Command, args []string) error {
+	now := time.Now()
+	from, err := timeparse.Parse(overviewWindow, now)
+	if err != nil || !from.Before(now) {
+		return validationErr("--window %q is not a past time range (use for example 24h or 7d)", overviewWindow)
+	}
 	c, creds, err := getClient()
 	if err != nil {
 		return err
@@ -50,7 +60,7 @@ func runOverview(cmd *cobra.Command, args []string) error {
 		"project":  creds.ProjectName,
 		"base_url": creds.BaseURL,
 		"window":   overviewWindow,
-		"at":       time.Now().UTC().Format(time.RFC3339),
+		"at":       now.UTC().Format(time.RFC3339),
 	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -73,16 +83,15 @@ func runOverview(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
 
 	probe("consent_receipts", func() (any, error) {
-		body, err := c.Query(ctx, "/api/consent/v2/receipts",
-			map[string]any{"top": 1, "from": overviewWindow})
+		items, rest, err := readReceipts(ctx, c, "", from, now, overviewMaxReceipts)
 		if err != nil {
 			return nil, err
 		}
-		total := gjson.GetBytes(body, "totalRecords").Int()
-		if total == 0 {
-			total = gjson.GetBytes(body, "totalResults").Int()
+		out := map[string]any{"total": len(items), "window": overviewWindow}
+		if rest.More {
+			out["more"] = true
 		}
-		return map[string]any{"total": total, "window": overviewWindow}, nil
+		return out, nil
 	})
 
 	probe("dsar_open", func() (any, error) {
@@ -106,7 +115,7 @@ func runOverview(cmd *cobra.Command, args []string) error {
 	})
 
 	probe("incidents_recent", func() (any, error) {
-		body, err := c.Get(ctx, "/api/incident/v2/incidents", paramsWith("from", overviewWindow))
+		body, err := c.Get(ctx, "/api/incident/v2/incidents", paramsWith("from", apiTime(from)))
 		if err != nil {
 			return nil, err
 		}

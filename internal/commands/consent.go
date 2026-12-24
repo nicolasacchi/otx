@@ -29,34 +29,32 @@ var (
 
 var consentReceiptListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List consent receipts (POST /api/consent/v2/receipts)",
+	Short: "List consent receipts, newest first (POST /api/consent/v2/receipts)",
+	Long: `List consent receipts, newest first.
+
+OneTrust keeps the last 90 days here (use 'otx export bulk' for older ones) and
+accepts at most 24 hours per request, so otx reads a longer --from/--to range
+day by day. The range is matched against the consent creation date.`,
 	RunE: runE(func() error {
+		if receiptListQuery != "" {
+			return validationErr("--query is not a filter of the OneTrust receipts API; use --data-subject-id, or --jq on the output")
+		}
+		from, to, err := timeRange()
+		if err != nil {
+			return err
+		}
+		if receiptListID != "" && (!from.IsZero() || !to.IsZero()) {
+			return validationErr("--data-subject-id cannot be used with --from/--to: OneTrust ignores every other filter when it searches by data subject")
+		}
 		c, _, err := getClient()
 		if err != nil {
 			return err
 		}
-		limit := resolvedLimit()
-		body := map[string]any{}
-		if limit > 0 {
-			body["top"] = limit
-		}
-		if fromFlag != "" {
-			body["from"] = fromFlag
-		}
-		if toFlag != "" {
-			body["to"] = toFlag
-		}
-		if receiptListQuery != "" {
-			body["query"] = receiptListQuery
-		}
-		if receiptListID != "" {
-			body["dataSubjectId"] = receiptListID
-		}
-		resp, err := c.Query(context.Background(), "/api/consent/v2/receipts", body)
+		items, rest, err := readReceipts(context.Background(), c, receiptListID, from, to, resolvedLimit())
 		if err != nil {
 			return err
 		}
-		return printItems("consent.receipt.list", resp)
+		return printList("consent.receipt.list", items, rest)
 	}),
 }
 
@@ -255,8 +253,10 @@ var consentAttachCmd = &cobra.Command{
 }
 
 func init() {
-	consentReceiptListCmd.Flags().StringVar(&receiptListQuery, "query", "", "Optional search query")
-	consentReceiptListCmd.Flags().StringVar(&receiptListID, "data-subject-id", "", "Filter to a single data subject")
+	consentReceiptListCmd.Flags().StringVar(&receiptListQuery, "query", "", "Not supported by the OneTrust API")
+	_ = consentReceiptListCmd.Flags().MarkHidden("query")
+	addTimeRangeFlags(consentReceiptListCmd)
+	consentReceiptListCmd.Flags().StringVar(&receiptListID, "data-subject-id", "", "Filter to a single data subject (its identifier)")
 	consentReceiptCreateCmd.Flags().StringVar(&receiptCreateFile, "file", "", "Path to JSON request body (or '-' for stdin)")
 	consentReceiptBulkCmd.Flags().StringVar(&receiptBulkFile, "file", "", "Path to JSON request body (or '-' for stdin)")
 

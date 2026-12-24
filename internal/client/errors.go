@@ -23,6 +23,9 @@ type APIError struct {
 	// TraceID the vendor trace id, when the response carried them.
 	Code    string
 	TraceID string
+	// Printed says that stdout already holds the answer (e.g. a failed job), so
+	// the error belongs on stderr only.
+	Printed bool
 }
 
 func (e *APIError) Error() string {

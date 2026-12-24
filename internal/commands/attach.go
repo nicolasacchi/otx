@@ -84,20 +84,30 @@ var attachDownloadCmd = &cobra.Command{
 }
 
 var attachSubjectZipCmd = &cobra.Command{
-	Use:   "subject-zip <data-subject-id>",
+	Use:   "subject-zip [data-subject-id]",
 	Short: "Download all consent attachments for a data subject as a zip",
-	Args:  cobra.ExactArgs(1),
+	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		id := attachSubjectZipID
+		if len(args) == 1 {
+			if id != "" && id != args[0] {
+				return validationErr("the argument and --data-subject-id name two different data subjects; give one of them")
+			}
+			id = args[0]
+		}
+		if id == "" {
+			return validationErr("a data subject id is required, as the argument or with --data-subject-id")
+		}
 		c, _, err := getClient()
 		if err != nil {
 			return err
 		}
-		raw, err := c.Get(context.Background(), "/api/consent/v2/attachments/"+url.PathEscape(args[0]), nil)
+		raw, err := c.Get(context.Background(), "/api/consent/v2/attachments/"+url.PathEscape(id), nil)
 		if err != nil {
 			return err
 		}
 		if attachDownloadOut == "" {
-			attachDownloadOut = fmt.Sprintf("subject-%s.zip", args[0])
+			attachDownloadOut = fmt.Sprintf("subject-%s.zip", id)
 		}
 		return os.WriteFile(attachDownloadOut, raw, 0644)
 	},
@@ -113,7 +123,7 @@ func streamToOutput(c *client.Client, presigned, outPath string) error {
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := (&http.Client{Transport: client.Timed(nil)}).Do(req)
 	if err != nil {
 		return err
 	}
@@ -138,7 +148,7 @@ func init() {
 	attachUploadCmd.Flags().StringVar(&attachUploadPath, "file", "", "Path to file to upload")
 	attachDownloadCmd.Flags().StringVar(&attachDownloadOut, "out", "", "Output path (default: stdout)")
 	attachSubjectZipCmd.Flags().StringVar(&attachDownloadOut, "out", "", "Output zip path (default: subject-<id>.zip)")
-	attachSubjectZipCmd.Flags().StringVar(&attachSubjectZipID, "data-subject-id", "", "(alternative to positional arg)")
+	attachSubjectZipCmd.Flags().StringVar(&attachSubjectZipID, "data-subject-id", "", "Data subject id, instead of the argument")
 
 	attachCmd.AddCommand(attachUploadCmd, attachDownloadCmd, attachSubjectZipCmd)
 	rootCmd.AddCommand(attachCmd)
