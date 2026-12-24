@@ -26,7 +26,7 @@ var orgListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("org.list", flattenItems(body))
+		return printItems("org.list", body)
 	},
 }
 

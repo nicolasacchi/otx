@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 
 	"github.com/spf13/cobra"
@@ -34,17 +33,16 @@ var tprmVendorListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		limit, _ := resolvedLimit()
+		limit := resolvedLimit()
 		opts := clientPageOpts{Size: 50, MaxItems: limit}
 		if vendorListAll {
 			opts.MaxItems = 0
 		}
-		items, err := c.PaginatePage(context.Background(), "/api/inventory/v2/inventories/vendor", nil, opts)
+		items, rest, err := c.PaginatePage(context.Background(), "/api/inventory/v2/inventories/vendor", nil, opts)
 		if err != nil {
 			return err
 		}
-		body, _ := json.Marshal(items)
-		return printData("tprm.vendor.list", body)
+		return printList("tprm.vendor.list", items, rest)
 	},
 }
 
@@ -183,13 +181,12 @@ var tprmAssessListCmd = &cobra.Command{
 			return err
 		}
 		params := paramsWith("inventoryIds", tprmAssessVendorID, "stage", tprmAssessStage)
-		limit, _ := resolvedLimit()
-		items, err := c.PaginatePage(context.Background(), "/api/assessment/v2/assessments", params, clientPageOpts{Size: 50, MaxItems: limit})
+		limit := resolvedLimit()
+		items, rest, err := c.PaginatePage(context.Background(), "/api/assessment/v2/assessments", params, clientPageOpts{Size: 50, MaxItems: limit})
 		if err != nil {
 			return err
 		}
-		body, _ := json.Marshal(items)
-		return printData("assessment.list", body)
+		return printList("assessment.list", items, rest)
 	},
 }
 

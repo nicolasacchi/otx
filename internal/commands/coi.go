@@ -62,7 +62,7 @@ var coiDisclosureListCmd = &cobra.Command{
 			}
 			return err
 		}
-		return printData("coi.disclosure.list", flattenItems(body))
+		return printItems("coi.disclosure.list", body)
 	},
 }
 

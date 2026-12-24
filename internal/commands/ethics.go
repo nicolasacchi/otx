@@ -46,7 +46,7 @@ var ethicsCaseListCmd = &cobra.Command{
 			}
 			return err
 		}
-		return printData("ethics.case.list", flattenItems(body))
+		return printItems("ethics.case.list", body)
 	},
 }
 

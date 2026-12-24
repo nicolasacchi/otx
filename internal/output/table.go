@@ -47,9 +47,9 @@ var commandColumns = map[string][]ColumnDef{
 		{Header: "VERSION", Key: "Version"},
 	},
 	"consent.group.list": {
-		{Header: "ID", Key: "Id"},
-		{Header: "NAME", Key: "Name"},
-		{Header: "STATUS", Key: "Status"},
+		{Header: "ID", Key: "consentGroupId"},
+		{Header: "NAME", Key: "name"},
+		{Header: "EXTERNAL NAME", Key: "externalName"},
 	},
 	"consent.collection-point.list": {
 		{Header: "ID", Key: "Id"},

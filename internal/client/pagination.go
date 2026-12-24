@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,6 +10,28 @@ import (
 
 	"github.com/tidwall/gjson"
 )
+
+// Rest tells what a paginator left on the server when it stopped.
+type Rest struct {
+	More  bool // rows exist beyond the returned ones
+	Total int  // rows on the server; 0 when the API did not say
+	Ended bool // the API gave no further rows, so a higher limit does not help
+}
+
+// restAtLimit builds the Rest of a listing that stopped at its row limit with
+// shown rows. guess is used only when the API gave no total.
+func restAtLimit(shown, total int, guess bool) Rest {
+	if total > 0 {
+		return Rest{More: shown < total, Total: total}
+	}
+	return Rest{More: guess}
+}
+
+// restAtEnd builds the Rest of a listing that ran until the API gave no
+// further rows.
+func restAtEnd(shown, total int) Rest {
+	return Rest{More: shown < total, Total: total, Ended: true}
+}
 
 // PageOptions controls page/size pagination over standard OneTrust v1/v2 list
 // endpoints. Most OneTrust list endpoints return JSON of the shape:
@@ -19,8 +42,13 @@ import (
 //
 //	{ "data": [...], "page": 0, "size": 50, "totalResults": N }
 //
-// PaginatePage normalizes both shapes into a flat []json.RawMessage by walking
-// pages until totalPages is reached or maxItems is hit.
+// or, for inventories:
+//
+//	{ "data": [...], "meta": { "page": { "totalElements": N, "totalPages": M, "number": 0, "size": 50 } } }
+//
+// PaginatePage normalizes these shapes into a flat []json.RawMessage by walking
+// pages until the last one or until maxItems is hit. The last page is known from
+// totalPages, else from the total number of rows, else from a short page.
 type PageOptions struct {
 	StartPage int    // default 0
 	Size      int    // page size; default 50
@@ -31,8 +59,8 @@ type PageOptions struct {
 }
 
 // PaginatePage walks page-based pagination on a GET endpoint. extraParams are
-// merged into each page request.
-func (c *Client) PaginatePage(ctx context.Context, path string, extraParams url.Values, opts PageOptions) ([]json.RawMessage, error) {
+// merged into each page request. Rest says whether rows were left behind.
+func (c *Client) PaginatePage(ctx context.Context, path string, extraParams url.Values, opts PageOptions) ([]json.RawMessage, Rest, error) {
 	if opts.Size <= 0 {
 		opts.Size = 50
 	}
@@ -45,6 +73,7 @@ func (c *Client) PaginatePage(ctx context.Context, path string, extraParams url.
 
 	out := make([]json.RawMessage, 0, opts.Size)
 	page := opts.StartPage
+	var firstRow json.RawMessage // of the previous page
 
 	for {
 		params := url.Values{}
@@ -56,24 +85,39 @@ func (c *Client) PaginatePage(ctx context.Context, path string, extraParams url.
 
 		body, err := c.Get(ctx, path, params)
 		if err != nil {
-			return out, err
+			return out, Rest{}, err
 		}
 
-		items, totalPages := extractItems(body, opts.ItemsKey)
-		for _, it := range items {
+		items := extractItems(body, opts.ItemsKey)
+		totalPages, total := pagingNumber(body, "totalPages"), TotalRows(body)
+		// An endpoint without paging answers every request with the same rows.
+		if len(items) > 0 {
+			if bytes.Equal(items[0], firstRow) {
+				return out, restAtEnd(len(out), total), nil
+			}
+			firstRow = items[0]
+		}
+		var lastPage bool
+		switch {
+		case len(items) == 0:
+			lastPage = true
+		case totalPages > 0:
+			lastPage = page+1 >= totalPages
+		case total > 0: // the server may cap the page size, so a short page is not the end
+			lastPage = len(out)+len(items) >= total
+		default:
+			lastPage = len(items) < opts.Size
+		}
+		for i, it := range items {
 			out = append(out, it)
 			if opts.MaxItems > 0 && len(out) >= opts.MaxItems {
-				return out, nil
+				return out, restAtLimit(len(out), total, i+1 < len(items) || !lastPage), nil
 			}
 		}
-
+		if lastPage {
+			return out, restAtEnd(len(out), total), nil
+		}
 		page++
-		if totalPages > 0 && page >= totalPages {
-			return out, nil
-		}
-		if len(items) < opts.Size {
-			return out, nil
-		}
 	}
 }
 
@@ -85,8 +129,9 @@ type SCIMOptions struct {
 	MaxItems   int // hard cap (0 = unlimited)
 }
 
-// PaginateSCIM walks SCIM startIndex/count pagination.
-func (c *Client) PaginateSCIM(ctx context.Context, path string, extraParams url.Values, opts SCIMOptions) ([]json.RawMessage, error) {
+// PaginateSCIM walks SCIM startIndex/count pagination. Rest says whether rows
+// were left behind.
+func (c *Client) PaginateSCIM(ctx context.Context, path string, extraParams url.Values, opts SCIMOptions) ([]json.RawMessage, Rest, error) {
 	if opts.StartIndex <= 0 {
 		opts.StartIndex = 1
 	}
@@ -107,36 +152,57 @@ func (c *Client) PaginateSCIM(ctx context.Context, path string, extraParams url.
 
 		body, err := c.Get(ctx, path, params)
 		if err != nil {
-			return out, err
+			return out, Rest{}, err
 		}
 
 		total := int(gjson.GetBytes(body, "totalResults").Int())
 		resources := gjson.GetBytes(body, "Resources")
 		if !resources.IsArray() {
-			return out, fmt.Errorf("SCIM response missing Resources array")
+			return out, Rest{}, fmt.Errorf("SCIM response missing Resources array")
 		}
-		resources.ForEach(func(_, value gjson.Result) bool {
-			out = append(out, json.RawMessage(value.Raw))
+		rows := resources.Array()
+		// The server may cap count, so the next index follows the rows received.
+		idx += len(rows)
+		lastPage := len(rows) == 0 || (total > 0 && idx > total) ||
+			(total == 0 && len(rows) < opts.Count)
+		for i, row := range rows {
+			out = append(out, json.RawMessage(row.Raw))
 			if opts.MaxItems > 0 && len(out) >= opts.MaxItems {
-				return false
+				return out, restAtLimit(opts.StartIndex-1+len(out), total, i+1 < len(rows) || !lastPage), nil
 			}
-			return true
-		})
-		if opts.MaxItems > 0 && len(out) >= opts.MaxItems {
-			return out, nil
 		}
-
-		idx += opts.Count
-		if total > 0 && idx > total {
-			return out, nil
-		}
-		if int(resources.Get("#").Int()) < opts.Count {
-			return out, nil
+		if lastPage {
+			return out, restAtEnd(opts.StartIndex-1+len(out), total), nil
 		}
 	}
 }
 
-func extractItems(body json.RawMessage, key string) (items []json.RawMessage, totalPages int) {
+// TotalRows reads the number of rows on the server from a list response, or 0
+// when the response does not carry it.
+func TotalRows(body json.RawMessage) int {
+	if n := pagingNumber(body, "totalElements"); n > 0 {
+		return n
+	}
+	return pagingNumber(body, "totalResults")
+}
+
+// HasNextPage reports whether a list response says that it is not the last page.
+func HasNextPage(body json.RawMessage) bool {
+	return gjson.GetBytes(body, "last").Type == gjson.False
+}
+
+// pagingNumber reads a paging field of a list response, or 0 when it is absent.
+// Most endpoints put these fields at the top level, inventories in meta.page.
+func pagingNumber(body json.RawMessage, name string) int {
+	for _, prefix := range []string{"", "meta.page.", "page."} {
+		if n := gjson.GetBytes(body, prefix+name); n.Type == gjson.Number {
+			return int(n.Int())
+		}
+	}
+	return 0
+}
+
+func extractItems(body json.RawMessage, key string) (items []json.RawMessage) {
 	candidates := []string{key}
 	if key == "" {
 		candidates = []string{"content", "data", "Resources", "items"}
@@ -151,8 +217,7 @@ func extractItems(body json.RawMessage, key string) (items []json.RawMessage, to
 				items = append(items, json.RawMessage(value.Raw))
 				return true
 			})
-			totalPages = int(gjson.GetBytes(body, "totalPages").Int())
-			return items, totalPages
+			return items
 		}
 	}
 	// Last resort: body itself is an array.
@@ -162,5 +227,5 @@ func extractItems(body json.RawMessage, key string) (items []json.RawMessage, to
 			return true
 		})
 	}
-	return items, 0
+	return items
 }

@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 
 	"github.com/spf13/cobra"
@@ -33,13 +32,12 @@ var itRiskListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		limit, _ := resolvedLimit()
-		items, err := c.PaginatePage(context.Background(), "/api/risk/v2/risks", nil, clientPageOpts{Size: 50, MaxItems: limit})
+		limit := resolvedLimit()
+		items, rest, err := c.PaginatePage(context.Background(), "/api/risk/v2/risks", nil, clientPageOpts{Size: 50, MaxItems: limit})
 		if err != nil {
 			return err
 		}
-		body, _ := json.Marshal(items)
-		return printData("risk.list", body)
+		return printList("risk.list", items, rest)
 	},
 }
 

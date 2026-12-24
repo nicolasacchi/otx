@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 
 	"github.com/spf13/cobra"
@@ -30,13 +29,12 @@ var userListCmd = &cobra.Command{
 			return err
 		}
 		params := paramsWith("filter", userListFilter)
-		limit, _ := resolvedLimit()
-		items, err := c.PaginateSCIM(context.Background(), "/api/scim/v2/Users", params, scimPaginateOpts(limit))
+		limit := resolvedLimit()
+		items, rest, err := c.PaginateSCIM(context.Background(), "/api/scim/v2/Users", params, scimPaginateOpts(limit))
 		if err != nil {
 			return err
 		}
-		body, _ := json.Marshal(items)
-		return printData("user.list", body)
+		return printList("user.list", items, rest)
 	},
 }
 
@@ -130,13 +128,12 @@ var userGroupListCmd = &cobra.Command{
 			return err
 		}
 		params := paramsWith("filter", groupListFilter)
-		limit, _ := resolvedLimit()
-		items, err := c.PaginateSCIM(context.Background(), "/api/scim/v2/Groups", params, scimPaginateOpts(limit))
+		limit := resolvedLimit()
+		items, rest, err := c.PaginateSCIM(context.Background(), "/api/scim/v2/Groups", params, scimPaginateOpts(limit))
 		if err != nil {
 			return err
 		}
-		body, _ := json.Marshal(items)
-		return printData("user.group.list", body)
+		return printList("user.group.list", items, rest)
 	},
 }
 

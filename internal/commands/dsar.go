@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 	"time"
 
@@ -41,17 +40,16 @@ var dsarReqListCmd = &cobra.Command{
 			return err
 		}
 		params := paramsWith("status", dsarListStatus, "requestType", dsarListType)
-		limit, _ := resolvedLimit()
+		limit := resolvedLimit()
 		opts := clientPageOpts{Size: 50, MaxItems: limit}
 		if dsarListAll {
 			opts.MaxItems = 0
 		}
-		items, err := c.PaginatePage(context.Background(), "/api/dsar/requests", params, opts)
+		items, rest, err := c.PaginatePage(context.Background(), "/api/dsar/requests", params, opts)
 		if err != nil {
 			return err
 		}
-		body, _ := json.Marshal(items)
-		return printData("dsar.request.list", body)
+		return printList("dsar.request.list", items, rest)
 	},
 }
 
@@ -182,7 +180,7 @@ var dsarSubtaskListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("dsar.subtask.list", flattenItems(body))
+		return printItems("dsar.subtask.list", body)
 	},
 }
 

@@ -35,9 +35,10 @@ var consentReceiptListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		limit, _ := resolvedLimit()
-		body := map[string]any{
-			"top": limit,
+		limit := resolvedLimit()
+		body := map[string]any{}
+		if limit > 0 {
+			body["top"] = limit
 		}
 		if fromFlag != "" {
 			body["from"] = fromFlag
@@ -55,7 +56,7 @@ var consentReceiptListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("consent.receipt.list", flattenItems(resp))
+		return printItems("consent.receipt.list", resp)
 	}),
 }
 
@@ -125,12 +126,18 @@ var consentGroupListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		body, err := c.Get(context.Background(), "/api/consentmanager/v1/consentgroups", nil)
-		if err != nil {
-			return err
-		}
-		return printData("consent.group.list", flattenItems(body))
+		return listConsentGroups(c)
 	}),
+}
+
+// listConsentGroups prints the consent groups of the tenant. The response is a
+// page of {consentGroupId, name, externalName}.
+func listConsentGroups(c *client.Client) error {
+	items, rest, err := c.PaginatePage(context.Background(), "/api/consent/v2/consent-groups", nil, paginateOpts(resolvedLimit()))
+	if err != nil {
+		return err
+	}
+	return printList("consent.group.list", items, rest)
 }
 
 var consentGroupGetCmd = &cobra.Command{
@@ -175,7 +182,7 @@ var consentPurposeListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("consent.purpose.list", flattenItems(body))
+		return printItems("consent.purpose.list", body)
 	}),
 }
 
@@ -205,7 +212,7 @@ var consentCPListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("consent.collection-point.list", flattenItems(body))
+		return printItems("consent.collection-point.list", body)
 	}),
 }
 
@@ -224,13 +231,12 @@ var consentSubjectListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		limit, _ := resolvedLimit()
-		items, err := c.PaginatePage(context.Background(), "/api/consentmanager/v2/datasubjects", nil, paginateOpts(limit))
+		limit := resolvedLimit()
+		items, rest, err := c.PaginatePage(context.Background(), "/api/consentmanager/v2/datasubjects", nil, paginateOpts(limit))
 		if err != nil {
 			return err
 		}
-		body, _ := json.Marshal(items)
-		return printData("consent.subject.list", body)
+		return printList("consent.subject.list", items, rest)
 	}),
 }
 

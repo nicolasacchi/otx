@@ -1,9 +1,11 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/BurntSushi/toml"
 	cliconfig "github.com/nicolasacchi/clicore/config"
@@ -31,6 +33,10 @@ type Config struct {
 	Projects       map[string]*Project `toml:"projects,omitempty"`
 }
 
+// ErrNoConfig means the config file does not exist yet. Any other load error
+// means a file that exists but cannot be read or parsed.
+var ErrNoConfig = errors.New("no config file found — run 'otx config add <name>' to create one")
+
 const defaultBaseURL = "https://app-eu.onetrust.com"
 
 func configFilePath() (string, error) {
@@ -55,7 +61,10 @@ func loadConfigFile() (*Config, error) {
 	}
 	var cfg Config
 	if _, err := toml.DecodeFile(path, &cfg); err != nil {
-		return nil, err
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ErrNoConfig
+		}
+		return nil, fmt.Errorf("cannot read %s: %w", path, cliconfig.SafeParseError(err))
 	}
 	return &cfg, nil
 }
@@ -86,6 +95,29 @@ func resolveProject(cfg *Config, projectFlag string) (string, *Project) {
 		}
 	}
 	return "", nil
+}
+
+// projectFor returns the project to read credentials from, nil when there is
+// none. A file that is there but cannot be read is an error, and so is a
+// --project that is not in it: falling back to the environment would use the
+// credentials of another account without a word.
+func projectFor(projectFlag string) (string, *Project, error) {
+	cfg, err := loadConfigFile()
+	if err != nil {
+		_, pathErr := configFilePath()
+		if pathErr == nil && !errors.Is(err, ErrNoConfig) && !errors.Is(err, syscall.ENOTDIR) {
+			return "", nil, err
+		}
+		if projectFlag != "" {
+			return "", nil, fmt.Errorf("project %q not found: there is no config file", projectFlag)
+		}
+		return "", nil, nil
+	}
+	name, p := resolveProject(cfg, projectFlag)
+	if p == nil && projectFlag != "" {
+		return "", nil, fmt.Errorf("project %q not found in the config file ('otx config list' shows the names)", projectFlag)
+	}
+	return name, p, nil
 }
 
 // Credentials holds the fully resolved credentials for the current call,
@@ -152,31 +184,32 @@ func LoadCredentials(opts LoadOptions) (*Credentials, error) {
 	}
 
 	// Config file.
-	if cfg, err := loadConfigFile(); err == nil {
-		name, p := resolveProject(cfg, opts.ProjectFlag)
-		if p != nil {
-			creds.ProjectName = name
-			if opts.WriteMode {
-				if creds.ClientID == "" {
-					creds.ClientID = firstNonEmpty(p.WriteClientID, p.ClientID)
-				}
-				if creds.ClientSecret == "" {
-					creds.ClientSecret = firstNonEmpty(p.WriteClientSecret, p.ClientSecret)
-				}
-			} else {
-				if creds.ClientID == "" {
-					creds.ClientID = p.ClientID
-				}
-				if creds.ClientSecret == "" {
-					creds.ClientSecret = p.ClientSecret
-				}
+	name, p, err := projectFor(opts.ProjectFlag)
+	if err != nil {
+		return nil, err
+	}
+	if p != nil {
+		creds.ProjectName = name
+		if opts.WriteMode {
+			if creds.ClientID == "" {
+				creds.ClientID = firstNonEmpty(p.WriteClientID, p.ClientID)
 			}
-			if creds.APIKey == "" {
-				creds.APIKey = p.APIKey
+			if creds.ClientSecret == "" {
+				creds.ClientSecret = firstNonEmpty(p.WriteClientSecret, p.ClientSecret)
 			}
-			if creds.BaseURL == "" {
-				creds.BaseURL = p.BaseURL
+		} else {
+			if creds.ClientID == "" {
+				creds.ClientID = p.ClientID
 			}
+			if creds.ClientSecret == "" {
+				creds.ClientSecret = p.ClientSecret
+			}
+		}
+		if creds.APIKey == "" {
+			creds.APIKey = p.APIKey
+		}
+		if creds.BaseURL == "" {
+			creds.BaseURL = p.BaseURL
 		}
 	}
 
@@ -210,8 +243,12 @@ func firstNonEmpty(v ...string) string {
 // the new project becomes the default.
 func AddProject(name string, p *Project) error {
 	cfg, err := loadConfigFile()
-	if err != nil {
+	if errors.Is(err, ErrNoConfig) {
 		cfg = &Config{}
+	} else if err != nil {
+		// The file exists but cannot be read or parsed: saving an empty config
+		// over it would erase every stored credential.
+		return err
 	}
 	if cfg.Projects == nil {
 		cfg.Projects = make(map[string]*Project)
@@ -226,7 +263,7 @@ func AddProject(name string, p *Project) error {
 func RemoveProject(name string) error {
 	cfg, err := loadConfigFile()
 	if err != nil {
-		return fmt.Errorf("no config file found")
+		return err
 	}
 	if _, ok := cfg.Projects[name]; !ok {
 		return fmt.Errorf("project %q not found", name)
@@ -248,7 +285,7 @@ func RemoveProject(name string) error {
 func SetDefaultProject(name string) error {
 	cfg, err := loadConfigFile()
 	if err != nil {
-		return fmt.Errorf("no config file found")
+		return err
 	}
 	if _, ok := cfg.Projects[name]; !ok {
 		return fmt.Errorf("project %q not found", name)
@@ -257,7 +294,7 @@ func SetDefaultProject(name string) error {
 	return saveConfigFile(cfg)
 }
 
-// ListProjects returns the parsed config (or nil if no file).
+// ListProjects returns the parsed config (ErrNoConfig if there is no file).
 func ListProjects() (*Config, error) {
 	return loadConfigFile()
 }

@@ -35,7 +35,7 @@ var credClientListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("credential.client.list", flattenItems(body))
+		return printItems("credential.client.list", body)
 	},
 }
 
@@ -95,7 +95,7 @@ var credAPIKeyListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("credential.api-key.list", flattenItems(body))
+		return printItems("credential.api-key.list", body)
 	},
 }
 
@@ -157,7 +157,7 @@ var credScopeListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("auth.scopes.list", flattenItems(body))
+		return printItems("auth.scopes.list", body)
 	},
 }
 

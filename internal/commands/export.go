@@ -175,7 +175,7 @@ var exportBulkListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("export.bulk.list", flattenItems(body))
+		return printItems("export.bulk.list", body)
 	},
 }
 
