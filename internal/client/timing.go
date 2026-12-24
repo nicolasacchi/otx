@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -59,8 +62,25 @@ func (b *timedBody) Close() error {
 
 // printTiming leaves the query out: it can hold personal data or a signature.
 func printTiming(req *http.Request, result string, start time.Time) {
-	u := *req.URL
-	u.RawQuery, u.User = "", nil
-	fmt.Fprintf(os.Stderr, "timing: %s %s %s %s\n",
-		req.Method, redact.URL(u.String()), result, time.Since(start).Round(time.Millisecond))
+	fmt.Fprintf(os.Stderr, "timing: %s %s://%s%s %s %s\n",
+		req.Method, req.URL.Scheme, req.URL.Host, maskedPath(req.URL), result, time.Since(start).Round(time.Millisecond))
+}
+
+// phoneLike matches a path segment that is only a phone number, with or without
+// "+" and separators. A long numeric id looks the same and is masked too.
+var phoneLike = regexp.MustCompile(`^\+?[0-9(][0-9 ().-]{6,}[0-9]$`)
+
+// maskedPath returns the path of u without personal data, which redact.URL
+// masks only in the query. The segment after "datasubjects" is always masked: a
+// data subject identifier can have any form.
+func maskedPath(u *url.URL) string {
+	segments := strings.Split(u.EscapedPath(), "/")
+	for i, s := range segments {
+		text, err := url.PathUnescape(s)
+		if err != nil || strings.Contains(text, "@") || phoneLike.MatchString(text) ||
+			i > 0 && segments[i-1] == "datasubjects" {
+			segments[i] = redact.Marker
+		}
+	}
+	return strings.Join(segments, "/")
 }

@@ -212,5 +212,5 @@ func init() {
 	rootCmd.PersistentFlags().BoolVar(&confirmFlag, "confirm", false, "Required for any write operation (POST/PUT/PATCH/DELETE); alias --yes")
 	rootCmd.PersistentFlags().BoolVar(&confirmFlag, "yes", false, "Alias of --confirm")
 	rootCmd.PersistentFlags().BoolVar(&dryRunFlag, "dry-run", false, "Print the intended write (method, URL, body) and exit 0 without sending it; reads still run")
-	rootCmd.PersistentFlags().BoolVar(&timingFlag, "timing", false, "Print the duration of each HTTP request to stderr")
+	rootCmd.PersistentFlags().BoolVar(&timingFlag, "timing", false, "Print the duration of each HTTP request to stderr (no query; personal identifiers in the path are masked)")
 }

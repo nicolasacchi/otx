@@ -168,8 +168,8 @@ var commandColumns = map[string][]ColumnDef{
 
 	// --- export ---
 	"export.bulk.list": {
-		{Header: "ID", Key: "id"},
-		{Header: "TYPE", Key: "type"},
+		{Header: "ID", Key: "runId"},
+		{Header: "TYPE", Key: "exportType"},
 		{Header: "STATUS", Key: "status"},
 		{Header: "CREATED", Key: "createdDate"},
 	},
@@ -282,8 +282,8 @@ var commandColumns = map[string][]ColumnDef{
 	"auditlog.login-history": {
 		{Header: "USER", Key: "userId"},
 		{Header: "IP", Key: "ipAddress"},
-		{Header: "LOCATION", Key: "location", Format: Truncate80},
-		{Header: "TIMESTAMP", Key: "timestamp"},
+		{Header: "STATUS", Key: "status"},
+		{Header: "TIMESTAMP", Key: "createDT"},
 	},
 	"auditlog.activity.search": {
 		{Header: "USER", Key: "userId"},
