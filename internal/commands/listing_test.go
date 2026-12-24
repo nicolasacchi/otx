@@ -91,6 +91,7 @@ func TestListLimits(t *testing.T) {
 			for cmd, h := range map[string]http.HandlerFunc{
 				"user list":         scimServer(300),
 				"risk it-risk list": pageServer(300, 50),
+				"export bulk list":  pageServer(300, 20),
 			} {
 				stdout, stderr, err := runServer(t, h, append(strings.Fields(cmd), strings.Fields(tc.flags)...)...)
 				if err != nil {

@@ -172,11 +172,11 @@ var exportBulkListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		body, err := c.Get(context.Background(), exportJobsPath, nil)
+		items, rest, err := c.PaginatePage(context.Background(), exportJobsPath, nil, paginateOpts(resolvedLimit()))
 		if err != nil {
 			return err
 		}
-		return printItems("export.bulk.list", body)
+		return printList("export.bulk.list", items, rest)
 	},
 }
 

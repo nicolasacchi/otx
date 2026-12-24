@@ -78,7 +78,7 @@ method; `Retry-After` waits are capped at 60s.
 | `--confirm`, `--yes` | false | Required for any write (`--yes` is an alias) |
 | `--dry-run` | false | Print the intended write (method, URL, body) and exit 0 without sending it; reads still run |
 | `--verbose` | false | Log requests/responses to stderr |
-| `--timing` | false | Print the duration of each HTTP request to stderr, retries and token requests included (`timing: GET <url without query> 200 123ms`) |
+| `--timing` | false | Print the duration of each HTTP request to stderr, retries and token requests included (`timing: GET <url without query> 200 123ms`). In the path, data subject identifiers, e-mail addresses and phone-like numbers are masked |
 
 Time ranges: `consent receipt list`, `auditlog login-history` and
 `auditlog activity search` take `--from` and `--to` as `1h`, `7d`, `now-2h`,
@@ -265,6 +265,7 @@ otx attach subject-zip <data-subject-id>            # downloads .zip (or --data-
 
 otx export bulk create --type CONSENT_RECEIPTS --from 2026-05-01 --to 2026-05-19 \
                        --await --out receipts.csv --confirm
+otx export bulk list --limit 10                     # newest first
 otx export bulk status <id>
 otx export bulk download <id> --out file.csv
 otx export poll <id> --timeout 30m                  # exit 1 when the job failed, expired or was cancelled

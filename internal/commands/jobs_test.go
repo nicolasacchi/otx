@@ -2,6 +2,7 @@ package commands
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -73,6 +74,19 @@ func TestTimingFlag(t *testing.T) {
 	}
 	if _, stderr, _ = runServer(t, h, "auditlog", "login-history"); stderr != "" {
 		t.Errorf("without --timing stderr = %q", stderr)
+	}
+}
+
+func TestTimingMasksIdentifiersInThePath(t *testing.T) {
+	_, stderr, err := runServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{}`)
+	}, "consent", "subject", "get", "jane@example.com", "--timing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(stderr, "jane") || !strings.Contains(stderr, "/api/consentmanager/v4/datasubjects/***REDACTED*** 200 ") {
+		t.Errorf("stderr = %q", stderr)
 	}
 }
 
