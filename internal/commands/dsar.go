@@ -213,7 +213,10 @@ var (
 var dsarPollCmd = &cobra.Command{
 	Use:   "poll <request-id>",
 	Short: "Wait for a DSAR request to reach a terminal stage",
-	Args:  cobra.ExactArgs(1),
+	Long: `Wait for a DSAR request to reach a terminal stage, and print it. The exit code
+is 0 only when the request was completed; it is 1 when it was rejected,
+cancelled or failed.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, _, err := getClient()
 		if err != nil {
@@ -225,10 +228,10 @@ var dsarPollCmd = &cobra.Command{
 				Interval:       dsarPollInterval,
 				Timeout:        dsarPollTimeout,
 				StatusField:    "stage",
-				TerminalStates: []string{"COMPLETE", "COMPLETED", "REJECTED", "CANCELLED", "FAILED"},
+				TerminalStates: []string{"COMPLETE", "COMPLETED", "REJECTED", "CANCELLED", "CANCELED", "FAILED"},
 			})
 		if err != nil {
-			return err
+			return printFailedJob(body, err)
 		}
 		return printJSONValue(body)
 	},

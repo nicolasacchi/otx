@@ -51,6 +51,7 @@ type Client struct {
 	baseURL    string
 	verbose    bool
 	maxRetries int
+	header     http.Header // extra headers, see WithHeader
 	dryRun     bool
 }
 
@@ -58,7 +59,7 @@ type Client struct {
 // (e.g. "https://app-eu.onetrust.com").
 func New(baseURL string, tokens *TokenProvider, verbose bool) *Client {
 	return &Client{
-		http:       &http.Client{Timeout: Timeout, Transport: Transport},
+		http:       &http.Client{Timeout: Timeout, Transport: Timed(Transport)},
 		tokens:     tokens,
 		baseURL:    strings.TrimRight(baseURL, "/"),
 		verbose:    verbose,
@@ -123,6 +124,17 @@ func (c *Client) Raw(ctx context.Context, method, path string, contentType strin
 func (c *Client) WithMaxRetries(n int) *Client {
 	cp := *c
 	cp.maxRetries = n
+	return &cp
+}
+
+// WithHeader returns a copy of the client that adds a header to each request.
+func (c *Client) WithHeader(name, value string) *Client {
+	cp := *c
+	cp.header = c.header.Clone()
+	if cp.header == nil {
+		cp.header = http.Header{}
+	}
+	cp.header.Set(name, value)
 	return &cp
 }
 
@@ -271,6 +283,9 @@ func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyByt
 		token, err := c.tokens.Get(ctx)
 		if err != nil {
 			return nil, err
+		}
+		for name, values := range c.header {
+			req.Header[name] = values
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Accept", "application/json")

@@ -13,9 +13,8 @@ var roleCmd = &cobra.Command{
 }
 
 var (
-	roleAssignUser   string
-	roleAssignFile   string
-	scopeGrantTarget string
+	roleAssignUser string
+	roleAssignFile string
 )
 
 // -------- role --------
@@ -149,7 +148,6 @@ var scopeRevokeCmd = &cobra.Command{
 func init() {
 	roleAssignCmd.Flags().StringVar(&roleAssignUser, "user", "", "User ID to assign the role to")
 	roleAssignCmd.Flags().StringVar(&roleAssignFile, "file", "", "Path to JSON body (or '-') — overrides --user")
-	scopeGrantCmd.Flags().StringVar(&scopeGrantTarget, "target", "", "Optional explicit target (role ID)")
 
 	scopeCmd.AddCommand(scopeListCmd, scopeGrantCmd, scopeRevokeCmd)
 	roleCmd.AddCommand(roleListCmd, roleAssignCmd, roleRevokeCmd, scopeCmd)

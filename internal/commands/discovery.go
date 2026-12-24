@@ -194,7 +194,9 @@ var discDetectorCreateCmd = &cobra.Command{
 var discPollCmd = &cobra.Command{
 	Use:   "poll <job-id>",
 	Short: "Wait for a discovery scan job to reach a terminal state",
-	Args:  cobra.ExactArgs(1),
+	Long: `Wait for a discovery scan job to reach a terminal state, and print it. The exit
+code is 0 only when the job completed; it is 1 for a failed or cancelled job.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, _, err := getClient()
 		if err != nil {
@@ -204,7 +206,7 @@ var discPollCmd = &cobra.Command{
 			"/api/data-discovery/v1/jobs/"+url.PathEscape(args[0]),
 			async.Options{Interval: discScanInterval, Timeout: discScanTimeout})
 		if err != nil {
-			return err
+			return printFailedJob(body, err)
 		}
 		return printJSONValue(body)
 	},

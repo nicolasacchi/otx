@@ -164,7 +164,7 @@ func TestListPagingEnvelopes(t *testing.T) {
 	}
 }
 
-// Receipts come as a slice: no total, only whether this is the last page.
+// A slice response has no total, only whether this is the last page.
 func TestSliceListReportsOtherPages(t *testing.T) {
 	for last, note := range map[string]string{
 		"false": "note: showing 20 rows, more exist; this command reads only the first page\n",
@@ -172,7 +172,7 @@ func TestSliceListReportsOtherPages(t *testing.T) {
 	} {
 		stdout, stderr, err := runServer(t, func(w http.ResponseWriter, _ *http.Request) {
 			writeRows(w, `"number":0,"size":20,"last":`+last, "content", 0, 20)
-		}, "consent", "receipt", "list")
+		}, "auditlog", "activity", "search")
 		if err != nil || rowCount(t, stdout) != 20 || stderr != note {
 			t.Errorf("last=%s: rows = %d, stderr = %q, err = %v; want note %q", last, rowCount(t, stdout), stderr, err, note)
 		}

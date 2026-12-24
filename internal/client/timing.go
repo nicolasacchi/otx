@@ -1,0 +1,66 @@
+package client
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/nicolasacchi/clicore/redact"
+)
+
+// Timing makes every HTTP request print its duration on stderr (--timing). Set
+// it before the first request.
+var Timing bool
+
+// Timed wraps an HTTP transport (nil is the default one) so that it honours
+// Timing. Every http.Client of otx uses it, so token requests, retries and
+// file downloads are timed too.
+func Timed(base http.RoundTripper) http.RoundTripper {
+	return timedTransport{base}
+}
+
+type timedTransport struct{ base http.RoundTripper }
+
+func (t timedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	if !Timing {
+		return base.RoundTrip(req)
+	}
+	start := time.Now()
+	resp, err := base.RoundTrip(req)
+	if err != nil {
+		printTiming(req, "failed", start)
+		return resp, err
+	}
+	// The request is over when the body has been read, not at the headers.
+	resp.Body = &timedBody{ReadCloser: resp.Body, done: func() {
+		printTiming(req, fmt.Sprint(resp.StatusCode), start)
+	}}
+	return resp, nil
+}
+
+type timedBody struct {
+	io.ReadCloser
+	once sync.Once
+	done func()
+}
+
+func (b *timedBody) Close() error {
+	err := b.ReadCloser.Close()
+	b.once.Do(b.done)
+	return err
+}
+
+// printTiming leaves the query out: it can hold personal data or a signature.
+func printTiming(req *http.Request, result string, start time.Time) {
+	u := *req.URL
+	u.RawQuery, u.User = "", nil
+	fmt.Fprintf(os.Stderr, "timing: %s %s %s %s\n",
+		req.Method, redact.URL(u.String()), result, time.Since(start).Round(time.Millisecond))
+}
