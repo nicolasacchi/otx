@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 
@@ -100,8 +101,11 @@ var configListCmd = &cobra.Command{
 	Short: "List configured projects (secrets masked)",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := config.ListProjects()
-		if err != nil {
+		if errors.Is(err, config.ErrNoConfig) {
 			return &client.APIError{Kind: "not_found", Detail: "no config file at " + config.ConfigPath(), Hint: "run 'otx config add <name>' to create one"}
+		}
+		if err != nil {
+			return err
 		}
 		rows := make([]map[string]any, 0, len(cfg.Projects))
 		for name, p := range cfg.Projects {
@@ -130,8 +134,11 @@ var configCurrentCmd = &cobra.Command{
 	Short: "Show the active project and its config path",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := config.ListProjects()
-		if err != nil {
+		if errors.Is(err, config.ErrNoConfig) {
 			return &client.APIError{Kind: "not_found", Detail: "no config file at " + config.ConfigPath()}
+		}
+		if err != nil {
+			return err
 		}
 		name := projectFlag
 		if name == "" {

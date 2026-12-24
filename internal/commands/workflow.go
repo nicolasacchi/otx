@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 
 	"github.com/spf13/cobra"
@@ -28,13 +27,12 @@ var wfDefListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		limit, _ := resolvedLimit()
-		items, err := c.PaginatePage(context.Background(), "/api/workflow/v1/workflows", nil, clientPageOpts{Size: 50, MaxItems: limit})
+		limit := resolvedLimit()
+		items, rest, err := c.PaginatePage(context.Background(), "/api/workflow/v1/workflows", nil, clientPageOpts{Size: 50, MaxItems: limit})
 		if err != nil {
 			return err
 		}
-		body, _ := json.Marshal(items)
-		return printData("workflow.workflow.list", body)
+		return printList("workflow.workflow.list", items, rest)
 	},
 }
 
@@ -137,13 +135,12 @@ var wfTaskListCmd = &cobra.Command{
 			return err
 		}
 		params := paramsWith("assigneeId", taskAssignee)
-		limit, _ := resolvedLimit()
-		items, err := c.PaginatePage(context.Background(), "/api/workflow/v1/tasks", params, clientPageOpts{Size: 50, MaxItems: limit})
+		limit := resolvedLimit()
+		items, rest, err := c.PaginatePage(context.Background(), "/api/workflow/v1/tasks", params, clientPageOpts{Size: 50, MaxItems: limit})
 		if err != nil {
 			return err
 		}
-		body, _ := json.Marshal(items)
-		return printData("workflow.task.list", body)
+		return printList("workflow.task.list", items, rest)
 	},
 }
 
@@ -205,7 +202,7 @@ var wfApprovalListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("workflow.approval.list", flattenItems(body))
+		return printItems("workflow.approval.list", body)
 	},
 }
 

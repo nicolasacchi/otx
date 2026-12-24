@@ -66,7 +66,7 @@ var esgMetricListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("esg.metric.list", flattenItems(resp))
+		return printItems("esg.metric.list", resp)
 	},
 }
 
@@ -107,7 +107,7 @@ var esgFrameworkListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("esg.framework.list", flattenItems(body))
+		return printItems("esg.framework.list", body)
 	},
 }
 

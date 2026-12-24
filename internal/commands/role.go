@@ -32,7 +32,7 @@ var roleListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("role.list", flattenItems(body))
+		return printItems("role.list", body)
 	},
 }
 
@@ -106,7 +106,7 @@ var scopeListCmd = &cobra.Command{
 			}
 			return err
 		}
-		return printData("auth.scopes.list", flattenItems(body))
+		return printItems("auth.scopes.list", body)
 	},
 }
 

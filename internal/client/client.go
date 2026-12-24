@@ -298,6 +298,9 @@ func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyByt
 		if resp.StatusCode == http.StatusUnauthorized && !retriedAuth {
 			_ = resp.Body.Close()
 			retriedAuth = true
+			// The refresh happens once and is not a retry: without this, a 401
+			// on the last attempt would end the loop with no response.
+			attempt--
 			c.tokens.Invalidate()
 			if c.verbose {
 				fmt.Fprintln(os.Stderr, "! 401 — refreshing token and retrying once")

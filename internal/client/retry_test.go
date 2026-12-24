@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -133,5 +134,33 @@ func TestDryRunChokepoint(t *testing.T) {
 	}
 	if hits.Load() != 2 {
 		t.Fatalf("reads under dry-run: hits = %d, want 2", hits.Load())
+	}
+}
+
+// The one-time token refresh is not a retry: a 401 on the last attempt used to
+// end the loop without a response and crash the caller.
+func TestUnauthorizedOnLastAttempt(t *testing.T) {
+	for name, last := range map[string]int{"token accepted after refresh": http.StatusOK, "token rejected again": http.StatusUnauthorized} {
+		t.Run(name, func(t *testing.T) {
+			statuses := []int{http.StatusServiceUnavailable, http.StatusUnauthorized, last}
+			var hits atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(statuses[min(int(hits.Add(1)), len(statuses))-1])
+				_, _ = io.WriteString(w, `{}`)
+			}))
+			defer srv.Close()
+			_, err := fastClient(srv.URL).Get(context.Background(), "/x", nil)
+			var apiErr *APIError
+			switch {
+			case last == http.StatusOK && err != nil:
+				t.Errorf("err = %v, want success", err)
+			case last != http.StatusOK && (!errors.As(err, &apiErr) || apiErr.ExitCode() != 2):
+				t.Errorf("err = %v, want an auth error (exit 2)", err)
+			}
+			if hits.Load() != 3 {
+				t.Errorf("hits = %d, want 3", hits.Load())
+			}
+		})
 	}
 }

@@ -3,7 +3,7 @@
 Go CLI for the OneTrust REST API. Mirrors the architecture of `ddx`/`jx`/`mbx`:
 single binary, OAuth 2.0 client-credentials with token cache+refresh, JSON-first
 output, TTY-aware tables via go-pretty, gjson `--jq` filter, structured error
-envelope with deterministic exit codes, agent-mode row caps under `CLAUDECODE=1`,
+envelope with deterministic exit codes, a stderr note when rows are left behind,
 read-only by default with writes gated behind `--confirm` + write credentials.
 
 **v1.0.0 — all six phases shipped.** 25 top-level command groups covering every
@@ -73,8 +73,9 @@ method; `Retry-After` waits are capped at 60s.
 | `--json` | auto on pipe | Force JSON output |
 | `--jq` | — | gjson path filter (NOT real jq) |
 | `--from`, `--to` | — | Time-range bounds (`1h`, `7d`, `now-2h`, RFC3339, epoch) |
-| `--limit` | 50 | Max results (capped at 100 under `CLAUDECODE=1`) |
-| `--rows` | — | Override `CLAUDECODE` cap (0 = unlimited) |
+| `--limit` | 50 | Max rows of a paginated list (0 = unlimited) |
+| `--rows` | — | Another form of `--limit`: N rows, or 0 for all when `--limit` is not given |
+| `--quiet` | false | No notes on stderr |
 | `--confirm`, `--yes` | false | Required for any write (`--yes` is an alias) |
 | `--dry-run` | false | Print the intended write (method, URL, body) and exit 0 without sending it; reads still run |
 | `--verbose` | false | Log requests/responses to stderr |
@@ -285,6 +286,10 @@ otx coi approval {list,approve}
 - **Pipe / `--json` / `--jq`** → indented JSON.
 - **`--jq`** is gjson syntax. Array projection: `#.{id:Id, name:Name}`. Index:
   `0.Id`. Filter: `#(Status=="Active")#`.
+
+- **Incomplete lists**: stdout stays a bare array. When more rows exist, stderr
+  says `note: showing 50 of 120 rows, more exist; ...`. When the API itself stops
+  before its own total, the note says so instead. `--quiet` hides the note.
 
 ## Exit codes
 

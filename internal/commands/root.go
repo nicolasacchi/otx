@@ -1,13 +1,17 @@
 package commands
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 
+	"github.com/nicolasacchi/clicore/cobrahelp"
 	"github.com/nicolasacchi/otx/internal/client"
 	"github.com/nicolasacchi/otx/internal/config"
 	"github.com/nicolasacchi/otx/internal/output"
 	"github.com/spf13/cobra"
+	"github.com/tidwall/gjson"
 )
 
 var (
@@ -28,9 +32,6 @@ var (
 	dryRunFlag       bool
 	timingFlag       bool
 )
-
-// AgentCap is the row limit applied under CLAUDECODE=1.
-const AgentCap = 100
 
 var rootCmd = &cobra.Command{
 	Use:   "otx",
@@ -57,7 +58,7 @@ func SetVersion(v string) {
 // Execute runs the root command and returns any error for main.go to dispatch.
 // A write intercepted by --dry-run is reported as success.
 func Execute() error {
-	err := rootCmd.Execute()
+	err := cobrahelp.Execute(rootCmd)
 	if errors.Is(err, client.ErrDryRun) {
 		return nil
 	}
@@ -109,14 +110,16 @@ func loadClient(writeMode bool) (*client.Client, *config.Credentials, error) {
 	return c, creds, nil
 }
 
-// resolvedLimit returns the effective --limit, honoring CLAUDECODE caps unless
-// the user passed --rows to override.
-func resolvedLimit() (int, bool) {
-	override := rowsFlag
-	if override == 0 && !rootCmd.PersistentFlags().Changed("rows") {
-		override = -1
+// resolvedLimit returns the maximum number of rows a list command returns; 0 is
+// unlimited. An explicit --limit wins; --rows 0 lifts the default limit.
+func resolvedLimit() int {
+	if rowsFlag > 0 {
+		return rowsFlag
 	}
-	return output.ResolveLimit(limitFlag, AgentCap, override)
+	if rowsFlag == 0 && !rootCmd.PersistentFlags().Changed("limit") {
+		return 0
+	}
+	return max(limitFlag, 0)
 }
 
 func isJSONMode() bool {
@@ -124,8 +127,43 @@ func isJSONMode() bool {
 }
 
 func printData(command string, data []byte) error {
-	_, truncated := resolvedLimit()
-	return output.PrintData(command, data, isJSONMode(), jqFlag, truncated)
+	return output.PrintData(command, data, isJSONMode(), jqFlag)
+}
+
+// printList prints the rows of a paginated listing. The output is a bare array,
+// so rows left on the server are reported on stderr.
+func printList(command string, items []json.RawMessage, rest client.Rest) error {
+	if rest.More && !quietFlag {
+		of := ""
+		if rest.Total > 0 {
+			of = fmt.Sprintf(" of %d", rest.Total)
+		}
+		advice := "more exist; use --limit N, or --rows 0 for all"
+		if rest.Ended {
+			advice = "but the API returned no further rows"
+		}
+		fmt.Fprintf(os.Stderr, "note: showing %d%s rows, %s\n", len(items), of, advice)
+	}
+	body, err := json.Marshal(items)
+	if err != nil {
+		return err
+	}
+	return printData(command, body)
+}
+
+// printItems prints the rows of a listing that is read with one request, and
+// reports on stderr the rows that the response says are on other pages.
+func printItems(command string, body json.RawMessage) error {
+	items := flattenItems(body)
+	shown, total := int(gjson.GetBytes(items, "#").Int()), client.TotalRows(body)
+	switch {
+	case quietFlag:
+	case total > shown:
+		fmt.Fprintf(os.Stderr, "note: showing %d of %d rows; this command reads only the first page\n", shown, total)
+	case total == 0 && client.HasNextPage(body):
+		fmt.Fprintf(os.Stderr, "note: showing %d rows, more exist; this command reads only the first page\n", shown)
+	}
+	return printData(command, items)
 }
 
 // printJSONValue prints any Go value through the standard JSON pipeline.
@@ -170,8 +208,8 @@ func init() {
 	rootCmd.PersistentFlags().BoolVarP(&quietFlag, "quiet", "q", false, "Suppress non-error output")
 	rootCmd.PersistentFlags().StringVar(&fromFlag, "from", "", "Time range start (e.g. 1h, 7d, now-2h, RFC3339)")
 	rootCmd.PersistentFlags().StringVar(&toFlag, "to", "", "Time range end (default: now)")
-	rootCmd.PersistentFlags().IntVar(&limitFlag, "limit", 50, "Max results to return")
-	rootCmd.PersistentFlags().IntVar(&rowsFlag, "rows", -1, "Override CLAUDECODE row cap (0 = unlimited)")
+	rootCmd.PersistentFlags().IntVar(&limitFlag, "limit", 50, "Max rows of a paginated list (0 = unlimited)")
+	rootCmd.PersistentFlags().IntVar(&rowsFlag, "rows", -1, "Another form of --limit: N rows, or 0 for all when --limit is not given")
 	rootCmd.PersistentFlags().BoolVar(&confirmFlag, "confirm", false, "Required for any write operation (POST/PUT/PATCH/DELETE); alias --yes")
 	rootCmd.PersistentFlags().BoolVar(&confirmFlag, "yes", false, "Alias of --confirm")
 	rootCmd.PersistentFlags().BoolVar(&dryRunFlag, "dry-run", false, "Print the intended write (method, URL, body) and exit 0 without sending it; reads still run")

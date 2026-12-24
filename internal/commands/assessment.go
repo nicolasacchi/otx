@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 
 	"github.com/spf13/cobra"
@@ -38,13 +37,12 @@ var assessListCmd = &cobra.Command{
 			"templateIds", assessListTemplate,
 			"stage", assessListStage,
 		)
-		limit, _ := resolvedLimit()
-		items, err := c.PaginatePage(context.Background(), "/api/assessment/v2/assessments", params, clientPageOpts{Size: 50, MaxItems: limit})
+		limit := resolvedLimit()
+		items, rest, err := c.PaginatePage(context.Background(), "/api/assessment/v2/assessments", params, clientPageOpts{Size: 50, MaxItems: limit})
 		if err != nil {
 			return err
 		}
-		body, _ := json.Marshal(items)
-		return printData("assessment.list", body)
+		return printList("assessment.list", items, rest)
 	},
 }
 

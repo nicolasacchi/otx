@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 
 	"github.com/spf13/cobra"
@@ -37,13 +36,12 @@ var dmInvListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		limit, _ := resolvedLimit()
-		items, err := c.PaginatePage(context.Background(), "/api/inventory/v2/inventories/"+url.PathEscape(invType), nil, clientPageOpts{Size: 50, MaxItems: limit})
+		limit := resolvedLimit()
+		items, rest, err := c.PaginatePage(context.Background(), "/api/inventory/v2/inventories/"+url.PathEscape(invType), nil, clientPageOpts{Size: 50, MaxItems: limit})
 		if err != nil {
 			return err
 		}
-		body, _ := json.Marshal(items)
-		return printData("datamap.inventory.list", body)
+		return printList("datamap.inventory.list", items, rest)
 	},
 }
 
@@ -289,7 +287,7 @@ var dmClassListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("datamap.classification.list", flattenItems(body))
+		return printItems("datamap.classification.list", body)
 	},
 }
 

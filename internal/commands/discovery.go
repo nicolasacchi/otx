@@ -59,7 +59,7 @@ var discScanListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("discovery.scan.list", flattenItems(body))
+		return printItems("discovery.scan.list", body)
 	},
 }
 
@@ -163,7 +163,7 @@ var discDetectorListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("discovery.detector.list", flattenItems(body))
+		return printItems("discovery.detector.list", body)
 	},
 }
 

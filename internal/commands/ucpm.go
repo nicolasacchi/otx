@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 
 	"github.com/spf13/cobra"
@@ -113,13 +112,12 @@ var ucpmSubjectListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		limit, _ := resolvedLimit()
-		items, err := c.PaginatePage(context.Background(), "/api/consentmanager/v2/datasubjects", nil, paginateOpts(limit))
+		limit := resolvedLimit()
+		items, rest, err := c.PaginatePage(context.Background(), "/api/consentmanager/v2/datasubjects", nil, paginateOpts(limit))
 		if err != nil {
 			return err
 		}
-		body, _ := json.Marshal(items)
-		return printData("ucpm.subject.list", body)
+		return printList("ucpm.subject.list", items, rest)
 	},
 }
 
@@ -138,11 +136,7 @@ var ucpmGroupListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		body, err := c.Get(context.Background(), "/api/consentmanager/v1/consentgroups", nil)
-		if err != nil {
-			return err
-		}
-		return printData("consent.group.list", flattenItems(body))
+		return listConsentGroups(c)
 	},
 }
 

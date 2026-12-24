@@ -29,7 +29,7 @@ var auditLoginCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("auditlog.login-history", flattenItems(body))
+		return printItems("auditlog.login-history", body)
 	},
 }
 
@@ -63,7 +63,7 @@ var auditActivitySearchCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("auditlog.activity.search", flattenItems(resp))
+		return printItems("auditlog.activity.search", resp)
 	},
 }
 

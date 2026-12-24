@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 
 	"github.com/spf13/cobra"
@@ -53,7 +52,7 @@ var auditWPListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("audit.workpaper.list", flattenItems(resp))
+		return printItems("audit.workpaper.list", resp)
 	},
 }
 
@@ -114,13 +113,12 @@ var auditFindingListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		limit, _ := resolvedLimit()
-		items, err := c.PaginatePage(context.Background(), "/api/audit/v2/findings", nil, clientPageOpts{Size: 50, MaxItems: limit})
+		limit := resolvedLimit()
+		items, rest, err := c.PaginatePage(context.Background(), "/api/audit/v2/findings", nil, clientPageOpts{Size: 50, MaxItems: limit})
 		if err != nil {
 			return err
 		}
-		body, _ := json.Marshal(items)
-		return printData("audit.finding.list", body)
+		return printList("audit.finding.list", items, rest)
 	},
 }
 

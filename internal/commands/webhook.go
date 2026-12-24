@@ -26,7 +26,7 @@ var webhookListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("webhook.list", flattenItems(body))
+		return printItems("webhook.list", body)
 	},
 }
 
@@ -102,7 +102,7 @@ var webhookEventListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("webhook.event.list", flattenItems(body))
+		return printItems("webhook.event.list", body)
 	},
 }
 

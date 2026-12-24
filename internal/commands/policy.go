@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 
 	"github.com/spf13/cobra"
@@ -42,7 +41,7 @@ var policyListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("policy.policy.list", flattenItems(body))
+		return printItems("policy.policy.list", body)
 	},
 }
 
@@ -123,13 +122,12 @@ var policyNoticeListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		limit, _ := resolvedLimit()
-		items, err := c.PaginatePage(context.Background(), "/v2/privacynotices", nil, clientPageOpts{Size: 50, MaxItems: limit})
+		limit := resolvedLimit()
+		items, rest, err := c.PaginatePage(context.Background(), "/v2/privacynotices", nil, clientPageOpts{Size: 50, MaxItems: limit})
 		if err != nil {
 			return err
 		}
-		body, _ := json.Marshal(items)
-		return printData("policy.notice.list", body)
+		return printList("policy.notice.list", items, rest)
 	},
 }
 
@@ -169,7 +167,7 @@ var policyTemplateListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("policy.template.list", flattenItems(body))
+		return printItems("policy.template.list", body)
 	},
 }
 

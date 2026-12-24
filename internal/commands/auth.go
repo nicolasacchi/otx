@@ -139,7 +139,7 @@ var authScopesListCmd = &cobra.Command{
 			}
 			return err
 		}
-		return printData("auth.scopes.list", flattenItems(body))
+		return printItems("auth.scopes.list", body)
 	},
 }
 
