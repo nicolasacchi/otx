@@ -1,12 +1,15 @@
 package commands
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/nicolasacchi/otx/internal/client"
@@ -21,13 +24,25 @@ var attachCmd = &cobra.Command{
 
 var (
 	attachUploadPath   string
+	attachUploadRef    string
+	attachUploadType   int
 	attachDownloadOut  string
 	attachSubjectZipID string
 )
 
 var attachUploadCmd = &cobra.Command{
 	Use:   "upload",
-	Short: "Upload a file (multipart, max 64MB) — returns Id + downloadUrl",
+	Short: "Upload a file (max 64MB) and link it to a record (--ref, --type)",
+	Long: `Upload a file and link it to a record (POST /api/document/v2/attachments). The
+answer has the Id of the attachment.
+
+--type is the kind of the record, as OneTrust numbers it: 10 question, 20 logo,
+30 DSAR, 50 inventory, 60 assessment question, 70 incident, 80 export control,
+90 export engagement, 100 export assessment exchange request, 110 risk, 120
+export vendor contract, 130 audit management, 140 WOPI EPM Office files, 150 data governance, 160
+template question, 170 glossary, 180 attribute manager export, 190
+investigation attachment, 200 custom object document. The Upload File page of
+the OneTrust reference has the current list.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getWriteClient()
 		if err != nil {
@@ -36,23 +51,38 @@ var attachUploadCmd = &cobra.Command{
 		if attachUploadPath == "" {
 			return validationErr("--file is required")
 		}
-		info, err := os.Stat(attachUploadPath)
-		if err != nil {
-			return err
+		if attachUploadRef == "" {
+			return validationErr("--ref is required: the UUID of the record that the file belongs to")
 		}
-		if info.Size() > 64*1024*1024 {
-			return validationErr("file exceeds 64MB upload limit")
-		}
-		body, contentType, err := buildMultipart(attachUploadPath)
-		if err != nil {
-			return err
-		}
-		resp, err := c.Raw(context.Background(), "POST", "/api/document/v2/attachments", contentType, body)
+		resp, err := uploadAttachment(c, attachUploadPath, attachUploadRef, attachUploadType)
 		if err != nil {
 			return err
 		}
 		return printJSONValue(resp)
 	},
+}
+
+// attachTypeQuestion is the attachment type of an assessment question.
+const attachTypeQuestion = 60
+
+// uploadAttachment sends a file to the document service, linked to the record ref.
+func uploadAttachment(c *client.Client, path, ref string, kind int) (json.RawMessage, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > 64*1024*1024 {
+		return nil, validationErr("file exceeds 64MB upload limit")
+	}
+	body, contentType, err := buildMultipart(path, map[string]any{"attachment": map[string]any{
+		"FileName": filepath.Base(path),
+		"RefIds":   []string{ref},
+		"Type":     kind,
+	}})
+	if err != nil {
+		return nil, err
+	}
+	return c.Raw(context.Background(), http.MethodPost, "/api/document/v2/attachments", contentType, body)
 }
 
 var attachDownloadCmd = &cobra.Command{
@@ -84,9 +114,12 @@ var attachDownloadCmd = &cobra.Command{
 }
 
 var attachSubjectZipCmd = &cobra.Command{
-	Use:   "subject-zip [data-subject-id]",
-	Short: "Download all consent attachments for a data subject as a zip",
-	Args:  cobra.MaximumNArgs(1),
+	Use:   "subject-zip [identifier]",
+	Short: "Download all consent attachments of a data subject as a zip",
+	Long: `Download all consent attachments of a data subject as a zip (GET
+/rest/api/preferences/v1/datasubjects/{identifier}/attachments). The identifier is
+for example an e-mail address, not a UUID.`,
+	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		id := attachSubjectZipID
 		if len(args) == 1 {
@@ -96,18 +129,22 @@ var attachSubjectZipCmd = &cobra.Command{
 			id = args[0]
 		}
 		if id == "" {
-			return validationErr("a data subject id is required, as the argument or with --data-subject-id")
+			return validationErr("the identifier of the data subject is required, as the argument or with --data-subject-id")
 		}
 		c, _, err := getClient()
 		if err != nil {
 			return err
 		}
-		raw, err := c.Get(context.Background(), "/api/consent/v2/attachments/"+url.PathEscape(id), nil)
+		raw, err := c.WithHeader("Accept", "application/zip, application/json").Get(context.Background(),
+			"/rest/api/preferences/v1/datasubjects/"+url.PathEscape(id)+"/attachments", nil)
 		if err != nil {
 			return err
 		}
+		if !bytes.HasPrefix(raw, []byte("PK")) {
+			return &client.APIError{Kind: "unexpected_response", Detail: "OneTrust did not answer with a zip file; nothing was written"}
+		}
 		if attachDownloadOut == "" {
-			attachDownloadOut = fmt.Sprintf("subject-%s.zip", id)
+			attachDownloadOut = fmt.Sprintf("subject-%s.zip", url.PathEscape(id))
 		}
 		return os.WriteFile(attachDownloadOut, raw, 0644)
 	},
@@ -146,9 +183,11 @@ func streamToOutput(c *client.Client, presigned, outPath string) error {
 
 func init() {
 	attachUploadCmd.Flags().StringVar(&attachUploadPath, "file", "", "Path to file to upload")
+	attachUploadCmd.Flags().StringVar(&attachUploadRef, "ref", "", "UUID of the record that the file belongs to (required)")
+	attachUploadCmd.Flags().IntVar(&attachUploadType, "type", 30, "Kind of the record: 30 DSAR (the default of OneTrust), 50 inventory, 70 incident, ... (see above)")
 	attachDownloadCmd.Flags().StringVar(&attachDownloadOut, "out", "", "Output path (default: stdout)")
 	attachSubjectZipCmd.Flags().StringVar(&attachDownloadOut, "out", "", "Output zip path (default: subject-<id>.zip)")
-	attachSubjectZipCmd.Flags().StringVar(&attachSubjectZipID, "data-subject-id", "", "Data subject id, instead of the argument")
+	attachSubjectZipCmd.Flags().StringVar(&attachSubjectZipID, "data-subject-id", "", "Identifier of the data subject, instead of the argument")
 
 	attachCmd.AddCommand(attachUploadCmd, attachDownloadCmd, attachSubjectZipCmd)
 	rootCmd.AddCommand(attachCmd)

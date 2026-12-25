@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"os"
+	"time"
 
 	"github.com/nicolasacchi/otx/internal/client"
 	"github.com/spf13/cobra"
@@ -59,9 +60,12 @@ day by day. The range is matched against the consent creation date.`,
 }
 
 var consentReceiptGetCmd = &cobra.Command{
-	Use:   "get <data-subject-id>",
-	Short: "Fetch every receipt for a single data subject",
-	Args:  cobra.ExactArgs(1),
+	Use:   "get <identifier>",
+	Short: "List the receipts of one data subject (as 'receipt list --data-subject-id')",
+	Long: `List the receipts of one data subject, newest first (POST
+/api/consent/v2/receipts). <identifier> is the identifier of the data subject,
+for example an e-mail address, not a UUID.`,
+	Args: cobra.ExactArgs(1),
 	// RunE wired in init().
 }
 
@@ -170,17 +174,9 @@ var consentPurposeCmd = &cobra.Command{
 
 var consentPurposeListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List purposes",
+	Short: "List purposes, each with its versions (GET /api/consentmanager/v2/purposes)",
 	RunE: runE(func() error {
-		c, _, err := getClient()
-		if err != nil {
-			return err
-		}
-		body, err := c.Get(context.Background(), "/api/consentmanager/v1/purposes", nil)
-		if err != nil {
-			return err
-		}
-		return printItems("consent.purpose.list", body)
+		return listPages("consent.purpose.list", "/api/consentmanager/v2/purposes", nil)
 	}),
 }
 
@@ -202,15 +198,7 @@ var consentCPListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List collection points",
 	RunE: runE(func() error {
-		c, _, err := getClient()
-		if err != nil {
-			return err
-		}
-		body, err := c.Get(context.Background(), "/api/consentmanager/v1/collectionpoints", nil)
-		if err != nil {
-			return err
-		}
-		return printItems("consent.collection-point.list", body)
+		return listPages("consent.collection-point.list", "/api/consentmanager/v1/collectionpoints", nil)
 	}),
 }
 
@@ -239,8 +227,9 @@ var consentSubjectListCmd = &cobra.Command{
 }
 
 var consentSubjectGetCmd = &cobra.Command{
-	Use:   "get <data-subject-id>",
-	Short: "Get a data subject (v4)",
+	Use:   "get <identifier>",
+	Short: "Get a data subject (GET /rest/api/consent/v4/datasubjects/details)",
+	Long:  dataSubjectLong,
 	Args:  cobra.ExactArgs(1),
 	// RunE wired in init().
 }
@@ -250,6 +239,23 @@ var consentSubjectGetCmd = &cobra.Command{
 var consentAttachCmd = &cobra.Command{
 	Use:   "attachment",
 	Short: "Consent evidence attachments (PDF/JPEG/PNG ≤ 4MB)",
+}
+
+const dataSubjectLong = `Get the details and the purposes of a data subject (GET
+/rest/api/consent/v4/datasubjects/details). <identifier> is the identifier of the
+data subject, for example an e-mail address, not a UUID.`
+
+// getDataSubject prints one data subject. Its identifier travels in a header.
+func getDataSubject(identifier string) error {
+	c, _, err := getClient()
+	if err != nil {
+		return err
+	}
+	body, err := c.WithHeader("identifier", identifier).Get(context.Background(), "/rest/api/consent/v4/datasubjects/details", nil)
+	if err != nil {
+		return err
+	}
+	return printJSONValue(body)
 }
 
 func init() {
@@ -267,11 +273,11 @@ func init() {
 		if err != nil {
 			return err
 		}
-		body, err := c.Get(context.Background(), "/api/consentmanager/v1/datasubjects/"+url.PathEscape(args[0])+"/receipts", nil)
+		items, rest, err := readReceipts(context.Background(), c, args[0], time.Time{}, time.Time{}, resolvedLimit())
 		if err != nil {
 			return err
 		}
-		return printJSONValue(body)
+		return printList("consent.receipt.list", items, rest)
 	}
 	consentGroupGetCmd.RunE = func(cmd *cobra.Command, args []string) error {
 		c, _, err := getClient()
@@ -289,22 +295,14 @@ func init() {
 		if err != nil {
 			return err
 		}
-		body, err := c.Get(context.Background(), "/api/consentmanager/v1/purposes/"+url.PathEscape(args[0]), nil)
+		body, err := c.Get(context.Background(), "/api/consentmanager/v2/purposes/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}
 		return printJSONValue(body)
 	}
 	consentSubjectGetCmd.RunE = func(cmd *cobra.Command, args []string) error {
-		c, _, err := getClient()
-		if err != nil {
-			return err
-		}
-		body, err := c.Get(context.Background(), "/api/consentmanager/v4/datasubjects/"+url.PathEscape(args[0]), nil)
-		if err != nil {
-			return err
-		}
-		return printJSONValue(body)
+		return getDataSubject(args[0])
 	}
 
 	consentReceiptCmd.AddCommand(consentReceiptListCmd, consentReceiptGetCmd, consentReceiptCreateCmd, consentReceiptBulkCmd)

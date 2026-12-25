@@ -26,50 +26,39 @@ var (
 
 var auditWPListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List workpapers (POST /api/audit/v2/workpapers — filter body via --file or empty; needs --confirm)",
+	Short: "List workpapers (POST /api/audit-management/v1/audit-workpapers/pages)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		// The vendor's documented workpaper list endpoint is
-		// POST /api/audit-management/v1/audit-workpapers/pages, not this path,
-		// and this path is also the one used by 'audit workpaper create'. It
-		// is not shown to be a read, so it is treated as a write (fail-safe).
-		c, err := getWriteClient()
-		if err != nil {
-			return err
-		}
-		body := map[string]any{}
+		filter := map[string]any{}
 		if wpListFile != "" {
-			parsed, err := readJSONFile(wpListFile)
-			if err != nil {
+			var err error
+			if filter, err = readJSONObject(wpListFile); err != nil {
 				return err
 			}
-			obj, ok := parsed.(map[string]any)
-			if !ok {
-				return validationErr("--file %s must contain a JSON object (the workpaper filter body), got %T", wpListFile, parsed)
-			}
-			body = obj
 		}
-		resp, err := c.Post(context.Background(), "/api/audit/v2/workpapers", body)
-		if err != nil {
-			return err
-		}
-		return printItems("audit.workpaper.list", resp)
+		return queryPages("audit.workpaper.list", workpapersPath+"/pages", filter)
 	},
 }
 
+const workpapersPath = "/api/audit-management/v1/audit-workpapers"
+
 var auditWPGetCmd = &cobra.Command{
 	Use:   "get <workpaper-id>",
-	Short: "Get a workpaper by ID",
+	Short: "Get the control details and the results of a workpaper",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, _, err := getClient()
 		if err != nil {
 			return err
 		}
-		body, err := c.Get(context.Background(), "/api/audit/v2/workpapers/"+url.PathEscape(args[0]), nil)
+		control, err := c.Get(context.Background(), workpapersPath+"/"+url.PathEscape(args[0])+"/control-details", nil)
 		if err != nil {
 			return err
 		}
-		return printJSONValue(body)
+		results, err := c.Get(context.Background(), workpapersPath+"/"+url.PathEscape(args[0])+"/attribute-details", nil)
+		if err != nil {
+			return err
+		}
+		return printJSONValue(map[string]any{"controlDetails": control, "attributeDetails": results})
 	},
 }
 
@@ -184,44 +173,28 @@ var auditFindingUpdateCmd = &cobra.Command{
 
 var auditPlanCmd = &cobra.Command{
 	Use:   "plan",
-	Short: "Audit plans",
+	Short: "Audits",
 }
 
 var auditPlanListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List audit plans",
+	Short: "List audits (POST /api/audit-management/v1/audits/pages)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getClient()
-		if err != nil {
-			return err
-		}
-		body, err := c.Get(context.Background(), "/api/audit/v2/plans", nil)
-		if err != nil {
-			return err
-		}
-		return printJSONValue(body)
+		return queryPages("audit.plan.list", "/api/audit-management/v1/audits/pages", map[string]any{})
 	},
 }
 
 var auditPlanGetCmd = &cobra.Command{
 	Use:   "get <plan-id>",
-	Short: "Get an audit plan",
+	Short: "Get an audit",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getClient()
-		if err != nil {
-			return err
-		}
-		body, err := c.Get(context.Background(), "/api/audit/v2/plans/"+url.PathEscape(args[0]), nil)
-		if err != nil {
-			return err
-		}
-		return printJSONValue(body)
+		return getDetails("/api/audit-management/v1/audits/"+url.PathEscape(args[0]), nil)
 	},
 }
 
 func init() {
-	auditWPListCmd.Flags().StringVar(&wpListFile, "file", "", "Optional JSON filter body")
+	auditWPListCmd.Flags().StringVar(&wpListFile, "file", "", "Optional JSON filter body: {\"filters\": [...], \"fullText\": \"...\"}")
 	auditWPCreateCmd.Flags().StringVar(&wpCreateFile, "file", "", "Path to JSON body")
 	auditFindingCreateCmd.Flags().StringVar(&findingCreateFile, "file", "", "Path to JSON body")
 	auditFindingUpdateCmd.Flags().StringVar(&findingUpdateFile, "file", "", "Path to JSON body")

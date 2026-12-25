@@ -2,11 +2,14 @@ package commands
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/nicolasacchi/otx/internal/async"
 	"github.com/spf13/cobra"
+	"github.com/tidwall/gjson"
 )
 
 var dsarCmd = &cobra.Command{
@@ -27,6 +30,9 @@ var (
 	dsarListAll      bool
 	dsarCreateFile   string
 	dsarCancelReason string
+	dsarCancelStage  string
+	dsarTemplate     string
+	dsarLanguage     string
 	dsarStageValue   string
 	dsarFieldsFile   string
 )
@@ -39,13 +45,23 @@ var dsarReqListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		params := paramsWith("status", dsarListStatus, "requestType", dsarListType)
+		params := paramsWith("status", dsarListStatus)
 		limit := resolvedLimit()
 		opts := clientPageOpts{Size: 50, MaxItems: limit}
 		if dsarListAll {
 			opts.MaxItems = 0
 		}
-		items, rest, err := c.PaginatePage(context.Background(), "/api/dsar/requests", params, opts)
+		if dsarListType != "" {
+			opts.Keep = func(row json.RawMessage) bool {
+				for _, t := range gjson.GetBytes(row, "requestTypes").Array() {
+					if strings.EqualFold(t.String(), dsarListType) {
+						return true
+					}
+				}
+				return false
+			}
+		}
+		items, rest, err := c.PaginatePage(context.Background(), dsarPath+"/"+url.PathEscape(dsarLanguage), params, opts)
 		if err != nil {
 			return err
 		}
@@ -62,7 +78,7 @@ var dsarReqGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		body, err := c.Get(context.Background(), "/api/dsar/requests/"+url.PathEscape(args[0]), nil)
+		body, err := c.Get(context.Background(), dsarRequestPath(args[0], "language"), nil)
 		if err != nil {
 			return err
 		}
@@ -72,17 +88,20 @@ var dsarReqGetCmd = &cobra.Command{
 
 var dsarReqCreateCmd = &cobra.Command{
 	Use:   "create",
-	Short: "Create a DSAR request (POST /api/dsar/requests)",
+	Short: "Create a DSAR request for a web form (--template)",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
+		if dsarTemplate == "" {
+			return validationErr("--template is required: the UUID of the web form template")
+		}
 		body, err := readJSONFile(dsarCreateFile)
 		if err != nil {
 			return err
 		}
-		resp, err := c.Post(context.Background(), "/api/dsar/requests", body)
+		resp, err := c.Post(context.Background(), dsarPath+"/"+url.PathEscape(dsarTemplate), body)
 		if err != nil {
 			return err
 		}
@@ -92,23 +111,42 @@ var dsarReqCreateCmd = &cobra.Command{
 
 var dsarReqCancelCmd = &cobra.Command{
 	Use:   "cancel <request-id>",
-	Short: "Cancel a DSAR request (advances stage to CANCELLED)",
-	Args:  cobra.ExactArgs(1),
+	Short: "Cancel a DSAR request (moves it to the stage of --stage)",
+	Long: `Cancel a DSAR request: move it to the CANCELLED stage, or to the one of --stage.
+
+CANCELLED is not a default stage of OneTrust (NEW, VERIFYING_IDENTITY,
+IN_PROGRESS, REJECTED, COMPLETE), so it works only when your workflow has it. The
+closest default is --stage REJECTED, the only stage for which OneTrust says that
+it records the comment of --reason.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, err := getWriteClient()
-		if err != nil {
-			return err
-		}
-		body := map[string]any{"stage": "CANCELLED"}
+		body := map[string]any{"nextStage": dsarCancelStage}
 		if dsarCancelReason != "" {
-			body["reason"] = dsarCancelReason
+			body["comments"] = dsarCancelReason
 		}
-		resp, err := c.Put(context.Background(), "/api/dsar/requests/"+url.PathEscape(args[0])+"/stage", body)
-		if err != nil {
-			return err
-		}
-		return printJSONValue(resp)
+		return moveRequest(args[0], body)
 	},
+}
+
+// moveRequest moves a request to the stage named in body.
+func moveRequest(id string, body map[string]any) error {
+	c, err := getWriteClient()
+	if err != nil {
+		return err
+	}
+	resp, err := c.Put(context.Background(), dsarRequestPath(id, "movestages"), body)
+	if err != nil {
+		return err
+	}
+	return printJSONValue(resp)
+}
+
+const dsarPath = "/api/datasubject/v2/requestqueues"
+
+// dsarRequestPath returns the path of an action on a request. OneTrust puts the
+// language of the request data at the end.
+func dsarRequestPath(id, action string) string {
+	return dsarPath + "/" + url.PathEscape(id) + "/" + action + "/" + url.PathEscape(dsarLanguage)
 }
 
 var dsarReqFieldsCmd = &cobra.Command{
@@ -124,7 +162,7 @@ var dsarReqFieldsCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		resp, err := c.Put(context.Background(), "/api/dsar/requests/"+url.PathEscape(args[0])+"/custom-fields", body)
+		resp, err := c.Put(context.Background(), dsarRequestPath(args[0], "customfields"), body)
 		if err != nil {
 			return err
 		}
@@ -144,19 +182,10 @@ var dsarStageUpdateCmd = &cobra.Command{
 	Short: "Update the request stage (NEW/VERIFYING_IDENTITY/IN_PROGRESS/REJECTED/COMPLETE)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, err := getWriteClient()
-		if err != nil {
-			return err
-		}
 		if dsarStageValue == "" {
-			return validationErr("--stage is required (NEW/VERIFYING_IDENTITY/IN_PROGRESS/REJECTED/COMPLETE/CANCELLED)")
+			return validationErr("--stage is required (NEW/VERIFYING_IDENTITY/IN_PROGRESS/REJECTED/COMPLETE, or a stage of your workflow)")
 		}
-		body := map[string]any{"stage": dsarStageValue}
-		resp, err := c.Put(context.Background(), "/api/dsar/requests/"+url.PathEscape(args[0])+"/stage", body)
-		if err != nil {
-			return err
-		}
-		return printJSONValue(resp)
+		return moveRequest(args[0], map[string]any{"nextStage": dsarStageValue})
 	},
 }
 
@@ -172,29 +201,21 @@ var dsarSubtaskListCmd = &cobra.Command{
 	Short: "List subtasks for a request",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getClient()
-		if err != nil {
-			return err
-		}
-		body, err := c.Get(context.Background(), "/api/dsar/requests/"+url.PathEscape(args[0])+"/subtasks", nil)
-		if err != nil {
-			return err
-		}
-		return printItems("dsar.subtask.list", body)
+		return listPages("dsar.subtask.list", dsarPath+"/"+url.PathEscape(args[0])+"/subtasks", nil)
 	},
 }
 
 var dsarSubtaskCompleteCmd = &cobra.Command{
-	Use:   "complete <request-id> <subtask-id>",
-	Short: "Mark a subtask as completed",
-	Args:  cobra.ExactArgs(2),
+	Use:   "complete [request-id] <subtask-id>",
+	Short: "Mark a subtask as completed (the request id is accepted but not used)",
+	Args:  cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
-		resp, err := c.Patch(context.Background(),
-			"/api/dsar/requests/"+url.PathEscape(args[0])+"/subtasks/"+url.PathEscape(args[1]),
+		resp, err := c.Put(context.Background(),
+			"/api/datasubject/v2/subtasks/"+url.PathEscape(args[len(args)-1])+"/status",
 			map[string]any{"status": "COMPLETED"})
 		if err != nil {
 			return err
@@ -223,11 +244,10 @@ cancelled or failed.`,
 			return err
 		}
 		body, err := async.Wait(context.Background(), c,
-			"/api/dsar/requests/"+url.PathEscape(args[0]),
+			dsarRequestPath(args[0], "language"),
 			async.Options{
 				Interval:       dsarPollInterval,
 				Timeout:        dsarPollTimeout,
-				StatusField:    "stage",
 				TerminalStates: []string{"COMPLETE", "COMPLETED", "REJECTED", "CANCELLED", "CANCELED", "FAILED"},
 			})
 		if err != nil {
@@ -238,13 +258,16 @@ cancelled or failed.`,
 }
 
 func init() {
-	dsarReqListCmd.Flags().StringVar(&dsarListStatus, "status", "", "Filter by stage")
-	dsarReqListCmd.Flags().StringVar(&dsarListType, "type", "", "Filter by request type")
+	dsarReqListCmd.Flags().StringVar(&dsarListStatus, "status", "", "Filter by stage (e.g. NEW, IN_PROGRESS)")
+	dsarReqListCmd.Flags().StringVar(&dsarListType, "type", "", "Only this request type, by name (otx filters the answer)")
 	dsarReqListCmd.Flags().BoolVar(&dsarListAll, "all", false, "Fetch all pages")
 	dsarReqCreateCmd.Flags().StringVar(&dsarCreateFile, "file", "", "Path to JSON request body (or '-' for stdin)")
-	dsarReqCancelCmd.Flags().StringVar(&dsarCancelReason, "reason", "", "Cancellation reason")
+	dsarReqCancelCmd.Flags().StringVar(&dsarCancelReason, "reason", "", "Comment, which OneTrust records only for the stage REJECTED")
+	dsarReqCancelCmd.Flags().StringVar(&dsarCancelStage, "stage", "CANCELLED", "Stage to move the request to")
+	dsarReqCreateCmd.Flags().StringVar(&dsarTemplate, "template", "", "UUID of the web form template (required)")
+	dsarCmd.PersistentFlags().StringVar(&dsarLanguage, "language", "en-us", "Language of the request data")
 	dsarReqFieldsCmd.Flags().StringVar(&dsarFieldsFile, "file", "", "Path to JSON custom-fields body (or '-' for stdin)")
-	dsarStageUpdateCmd.Flags().StringVar(&dsarStageValue, "stage", "", "Target stage")
+	dsarStageUpdateCmd.Flags().StringVar(&dsarStageValue, "stage", "", "Target stage (required)")
 	dsarPollCmd.Flags().DurationVar(&dsarPollInterval, "interval", 5*time.Second, "Poll cadence")
 	dsarPollCmd.Flags().DurationVar(&dsarPollTimeout, "timeout", 10*time.Minute, "Hard timeout")
 

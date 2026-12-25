@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/tidwall/gjson"
 )
 
 // TokenProvider holds OAuth 2.0 client-credentials and caches the latest bearer.
@@ -27,6 +29,7 @@ type TokenProvider struct {
 	staticToken string
 
 	mu        sync.Mutex
+	scopes    []string // granted with the token
 	token     string
 	expiresAt time.Time
 }
@@ -140,6 +143,7 @@ func (p *TokenProvider) refreshLocked(ctx context.Context) (string, error) {
 	}
 
 	p.token = tok.AccessToken
+	p.scopes = grantedScopes(body)
 	if tok.ExpiresIn > 0 {
 		p.expiresAt = time.Now().Add(time.Duration(tok.ExpiresIn) * time.Second)
 	} else {
@@ -147,6 +151,30 @@ func (p *TokenProvider) refreshLocked(ctx context.Context) (string, error) {
 		p.expiresAt = time.Now().Add(55 * time.Minute)
 	}
 	return p.token, nil
+}
+
+// grantedScopes reads the scopes from a token response. OneTrust documents the
+// field as ot_scopes, the service sends ot-scopes; both hold a comma-separated
+// list.
+func grantedScopes(body []byte) []string {
+	for _, key := range []string{"ot-scopes", "ot_scopes"} {
+		if list := gjson.GetBytes(body, key).String(); list != "" {
+			return strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ' ' })
+		}
+	}
+	return nil
+}
+
+// Scopes returns the OAuth scopes granted to the credentials. It is empty when
+// they are not known: OneTrust tells them only in the answer to a token request,
+// which an API key does not need.
+func (p *TokenProvider) Scopes(ctx context.Context) ([]string, error) {
+	if _, err := p.Get(ctx); err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.scopes, nil
 }
 
 // TokenInfo exposes the cached token state for `otx auth token` commands.

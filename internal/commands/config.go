@@ -167,7 +167,7 @@ var configCurrentCmd = &cobra.Command{
 
 var configDoctorCmd = &cobra.Command{
 	Use:   "doctor",
-	Short: "Probe the configured tenant: OAuth token exchange + scope discovery",
+	Short: "Probe the configured tenant: OAuth token exchange + granted scopes",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, creds, err := getClient()
 		if err != nil {
@@ -186,9 +186,12 @@ var configDoctorCmd = &cobra.Command{
 			return printJSONValue(report)
 		}
 		if c.Tokens().IsStatic() {
-			// A static API key has no OAuth expiry; prove it works by hitting a
-			// lightweight authenticated endpoint below (the scopes probe).
-			report["api_key"] = map[string]any{"ok": true, "static": true}
+			// A static API key has no token exchange: a request proves it.
+			key := map[string]any{"ok": true, "static": true}
+			if err := probeToken(c); err != nil {
+				key["ok"], key["error"] = false, err.Error()
+			}
+			report["api_key"] = key
 		} else {
 			report["oauth_token"] = map[string]any{
 				"ok":                 true,
@@ -197,21 +200,15 @@ var configDoctorCmd = &cobra.Command{
 			}
 		}
 
-		// Scope discovery — best-effort. Many tenants don't expose the endpoint;
-		// that's not a setup failure, so report it as "unavailable" rather than
-		// an error (the OAuth token exchange above already proves auth works).
-		scopes, scopeErr := c.Get(context.Background(), "/api/access/v1/oauth/scopes", nil)
+		// Unknown scopes are not a setup failure.
+		scopes, err := c.Tokens().Scopes(context.Background())
 		switch {
-		case scopeErr == nil:
-			report["scopes"] = map[string]any{"ok": true, "raw": scopes}
-		case scopesUnavailable(scopeErr):
-			report["scopes"] = map[string]any{
-				"ok":        false,
-				"available": false,
-				"note":      "scope-discovery endpoint not present on this tenant; inspect scopes in the OneTrust UI",
-			}
+		case err != nil:
+			report["scopes"] = map[string]any{"ok": false, "error": err.Error()}
+		case len(scopes) == 0:
+			report["scopes"] = map[string]any{"ok": false, "available": false, "note": scopesUnknown(c)}
 		default:
-			report["scopes"] = map[string]any{"ok": false, "error": scopeErr.Error()}
+			report["scopes"] = map[string]any{"ok": true, "granted": scopes}
 		}
 
 		return printJSONValue(report)

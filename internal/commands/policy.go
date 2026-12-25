@@ -3,6 +3,8 @@ package commands
 import (
 	"context"
 	"net/url"
+	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -27,49 +29,45 @@ var (
 
 var policyListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List policies (optionally filter by --compliance-type)",
+	Short: "List policies, or other documents (--compliance-type)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getClient()
+		base, err := policyPath()
 		if err != nil {
 			return err
 		}
-		path := "/api/policy/v2/policies"
-		if policyListType != "" {
-			path = "/api/enterprise-policy/v1/" + url.PathEscape(policyListType) + "/list"
-		}
-		body, err := c.Get(context.Background(), path, nil)
-		if err != nil {
-			return err
-		}
-		return printItems("policy.policy.list", body)
+		return listPages("policy.policy.list", base+"/list", nil)
 	},
 }
 
+// policyPath returns the base path of the document type of --compliance-type.
+func policyPath() (string, error) {
+	kind, err := oneOf("--compliance-type", policyListType, policyTypes...)
+	return "/api/enterprise-policy/v1/" + kind, err
+}
+
+var policyTypes = []string{"policies", "standards", "procedures", "privacynotices"}
+
 var policyGetCmd = &cobra.Command{
 	Use:   "get <policy-id>",
-	Short: "Get a policy by ID (requires --compliance-type for enterprise-policy endpoints)",
+	Short: "Get a policy, or another document (--compliance-type), by ID",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getClient()
+		base, err := policyPath()
 		if err != nil {
 			return err
 		}
-		path := "/api/policy/v2/policies/" + url.PathEscape(args[0])
-		if policyListType != "" {
-			path = "/api/enterprise-policy/v1/" + url.PathEscape(policyListType) + "/" + url.PathEscape(args[0])
-		}
-		body, err := c.Get(context.Background(), path, nil)
-		if err != nil {
-			return err
-		}
-		return printJSONValue(body)
+		return getDetails(base+"/"+url.PathEscape(args[0])+"/details", nil)
 	},
 }
 
 var policyCreateCmd = &cobra.Command{
 	Use:   "create",
-	Short: "Create a policy",
+	Short: "Create a policy, or another document (--compliance-type)",
 	RunE: func(cmd *cobra.Command, args []string) error {
+		base, err := policyPath()
+		if err != nil {
+			return err
+		}
 		c, err := getWriteClient()
 		if err != nil {
 			return err
@@ -78,7 +76,7 @@ var policyCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		resp, err := c.Post(context.Background(), "/api/policy/v2/policies", body)
+		resp, err := c.Post(context.Background(), base+"/create", body)
 		if err != nil {
 			return err
 		}
@@ -118,33 +116,24 @@ var policyNoticeListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List privacy notices (paged)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getClient()
-		if err != nil {
-			return err
-		}
-		limit := resolvedLimit()
-		items, rest, err := c.PaginatePage(context.Background(), "/v2/privacynotices", nil, clientPageOpts{Size: 50, MaxItems: limit})
-		if err != nil {
-			return err
-		}
-		return printList("policy.notice.list", items, rest)
+		return listPages("policy.notice.list", noticesPath, nil)
 	},
 }
 
+const noticesPath = "/api/privacynotice/v2/privacynotices"
+
+var policyNoticeDate string
+
 var policyNoticeGetCmd = &cobra.Command{
 	Use:   "get <notice-id>",
-	Short: "Get a privacy notice",
+	Short: "Get the published version of a privacy notice, now or at a time (--date)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getClient()
-		if err != nil {
-			return err
+		date := policyNoticeDate
+		if date == "" {
+			date = time.Now().UTC().Format("2006-01-02T15:04:05")
 		}
-		body, err := c.Get(context.Background(), "/v2/privacynotices/"+url.PathEscape(args[0]), nil)
-		if err != nil {
-			return err
-		}
-		return printJSONValue(body)
+		return getDetails(noticesPath+"/"+url.PathEscape(args[0]), paramsWith("date", date))
 	},
 }
 
@@ -172,8 +161,10 @@ var policyTemplateListCmd = &cobra.Command{
 }
 
 func init() {
-	policyListCmd.Flags().StringVar(&policyListType, "compliance-type", "", "Use /api/enterprise-policy/v1/{type}/ endpoints")
-	policyGetCmd.Flags().StringVar(&policyListType, "compliance-type", "", "(same)")
+	for _, cmd := range []*cobra.Command{policyListCmd, policyGetCmd, policyCreateCmd} {
+		cmd.Flags().StringVar(&policyListType, "compliance-type", "policies", "Document type: "+strings.Join(policyTypes, ", "))
+	}
+	policyNoticeGetCmd.Flags().StringVar(&policyNoticeDate, "date", "", "Version that was published last before this time (YYYY-MM-DDTHH:MM:SS, UTC; default: now)")
 	policyCreateCmd.Flags().StringVar(&policyCreateFile, "file", "", "Path to JSON body")
 	policyUpdateCmd.Flags().StringVar(&policyUpdateFile, "file", "", "Path to JSON body")
 

@@ -43,7 +43,7 @@ third-party risk, GRC, SCIM users, and platform-wide services.
 Usage examples:
   otx consent receipt list --from 24h
   otx consent purpose list
-  otx ucpm preference get <data-subject-id>
+  otx ucpm preference get <identifier>
   otx auth token get
   otx config add production-eu --client-id ID --client-secret SECRET --base-url https://app-eu.onetrust.com`,
 	SilenceUsage:  true,

@@ -2,11 +2,10 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
+	"slices"
+	"strings"
 
 	"github.com/nicolasacchi/clicore/redact"
-	"github.com/nicolasacchi/otx/internal/client"
 	"github.com/spf13/cobra"
 )
 
@@ -86,35 +85,20 @@ var authTokenRefreshCmd = &cobra.Command{
 
 var authTokenValidateCmd = &cobra.Command{
 	Use:   "validate",
-	Short: "Probe a token-gated endpoint to confirm the cached bearer works",
+	Short: "Confirm that OneTrust accepts the token (GET /api/scim/v3/ResourceTypes)",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, creds, err := getClient()
 		if err != nil {
 			return err
 		}
-		// Hitting /api/access/v1/oauth/scopes is the cheapest auth-only probe.
-		body, err := c.Get(context.Background(), "/api/access/v1/oauth/scopes", nil)
-		if err != nil {
-			// A non-401 error means the bearer was accepted — the endpoint is
-			// just absent/forbidden — so the token is still valid. Only a 401
-			// (auth_failed) indicates a genuinely bad token.
-			var apiErr *client.APIError
-			if errors.As(err, &apiErr) && apiErr.Kind != "auth_failed" {
-				return printJSONValue(map[string]any{
-					"ok":             true,
-					"project":        creds.ProjectName,
-					"base_url":       creds.BaseURL,
-					"token_accepted": true,
-					"note":           "token is valid (request authenticated); scope-discovery endpoint is not available on this tenant",
-				})
-			}
+		if err := probeToken(c); err != nil {
 			return err
 		}
 		return printJSONValue(map[string]any{
-			"ok":       true,
-			"project":  creds.ProjectName,
-			"base_url": creds.BaseURL,
-			"raw":      body,
+			"ok":             true,
+			"project":        creds.ProjectName,
+			"base_url":       creds.BaseURL,
+			"token_accepted": true,
 		})
 	},
 }
@@ -126,20 +110,13 @@ var authScopesCmd = &cobra.Command{
 
 var authScopesListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List OAuth scopes available to the active credentials",
+	Short: "List the OAuth scopes granted to the active credentials (read from the token response)",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, _, err := getClient()
 		if err != nil {
 			return err
 		}
-		body, err := c.Get(context.Background(), "/api/access/v1/oauth/scopes", nil)
-		if err != nil {
-			if scopesUnavailable(err) {
-				return renderScopesUnavailable()
-			}
-			return err
-		}
-		return printItems("auth.scopes.list", body)
+		return printScopes(c)
 	},
 }
 
@@ -152,34 +129,20 @@ var authScopesCheckCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		body, err := c.Get(context.Background(), "/api/access/v1/oauth/scopes", nil)
+		scopes, err := c.Tokens().Scopes(context.Background())
 		if err != nil {
-			if scopesUnavailable(err) {
-				return printJSONValue(map[string]any{
-					"scope":   args[0],
-					"granted": "unknown",
-					"note":    "scope-discovery endpoint not available on this tenant — verify in the OneTrust UI",
-				})
-			}
 			return err
 		}
-		want := args[0]
-		var parsed []map[string]any
-		_ = json.Unmarshal(flattenItems(body), &parsed)
-		found := false
-		for _, s := range parsed {
-			if v, ok := s["scope"].(string); ok && v == want {
-				found = true
-				break
-			}
-			if v, ok := s["name"].(string); ok && v == want {
-				found = true
-				break
-			}
+		if len(scopes) == 0 {
+			return printJSONValue(map[string]any{
+				"scope":   args[0],
+				"granted": "unknown",
+				"note":    scopesUnknown(c),
+			})
 		}
 		return printJSONValue(map[string]any{
-			"scope":   want,
-			"granted": found,
+			"scope":   args[0],
+			"granted": slices.ContainsFunc(scopes, func(s string) bool { return strings.EqualFold(s, args[0]) }),
 		})
 	},
 }

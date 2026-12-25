@@ -1,8 +1,9 @@
 package commands
 
 import (
+	"cmp"
 	"errors"
-	"io"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -77,16 +78,36 @@ func TestTimingFlag(t *testing.T) {
 	}
 }
 
-func TestTimingMasksIdentifiersInThePath(t *testing.T) {
-	_, stderr, err := runServer(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{}`)
-	}, "consent", "subject", "get", "jane@example.com", "--timing")
-	if err != nil {
+func TestPersonalIdentifiersAreNotPrinted(t *testing.T) {
+	const zero = "00000000-0000-0000-0000-000000000000"
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("b.json", []byte(`{}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(stderr, "jane") || !strings.Contains(stderr, "/api/consentmanager/v4/datasubjects/***REDACTED*** 200 ") {
-		t.Errorf("stderr = %q", stderr)
+	for _, args := range []string{
+		"consent subject get jane@example.com",
+		"consent receipt get customer-4711",
+		"ucpm subject get customer-4711",
+		"ucpm preference get customer-4711",
+		"attach subject-zip customer-4711",
+		"ucpm subject create --file b.json --data-subject-id customer-4711 --yes",
+		"ucpm preference update --file b.json --data-subject-id customer-4711 --yes --preference-center " + zero,
+		"ucpm subject create --file b.json --data-subject-id customer-4711 --dry-run",
+		"ucpm preference update --file b.json --data-subject-id customer-4711 --dry-run --preference-center " + zero,
+	} {
+		stdout, stderr, err := runServer(t, func(w http.ResponseWriter, r *http.Request) {
+			id := cmp.Or(r.Header.Get("identifier"), r.Header.Get("dataSubjectIdentifier"), filepath.Base(filepath.Dir(r.URL.Path)))
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = fmt.Fprintf(w, `{"message":"unknown subject %s"}`, id)
+		}, append(strings.Fields(args), "--timing", "--verbose")...)
+		if err == nil {
+			t.Fatalf("%s: no error", args)
+		}
+		all := stdout + stderr + err.Error()
+		if strings.Contains(all, "jane") || strings.Contains(all, "4711") || !strings.Contains(all, "***REDACTED***") {
+			t.Errorf("%s: %s", args, all)
+		}
 	}
 }
 
@@ -110,7 +131,7 @@ func TestSubjectZipTakesTheIDFromEither(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || path != "/api/consent/v2/attachments/"+want {
+		if err != nil || path != "/rest/api/preferences/v1/datasubjects/"+want+"/attachments" {
 			t.Errorf("%q: err = %v, path = %q", args, err, path)
 		}
 		if _, err := os.Stat("subject-" + want + ".zip"); err != nil {

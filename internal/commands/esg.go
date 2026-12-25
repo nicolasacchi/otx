@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -18,7 +19,7 @@ var esgCmd = &cobra.Command{
 // after warning so users can capture residual responses.
 func warnDeprecated(endpoint string) {
 	fmt.Fprintf(os.Stderr,
-		"⚠  %s: this OneTrust endpoint was deprecated 2025-06-08; consult OneTrust's API sunsetting guidelines for replacements.\n",
+		"⚠  %s: this OneTrust endpoint was deprecated 2025-06-08; OneTrust names no replacement.\n",
 		endpoint)
 }
 
@@ -45,11 +46,17 @@ var esgMetricListCmd = &cobra.Command{
 			return err
 		}
 		body := map[string]any{}
-		if esgMetricFrom != "" {
-			body["from"] = esgMetricFrom
+		for field, day := range map[string]string{"startDate": esgMetricFrom, "endDate": esgMetricTo} {
+			if day == "" {
+				continue
+			}
+			if _, err := time.Parse(time.DateOnly, day); err != nil {
+				return validationErr("--from and --to must be days (YYYY-MM-DD), got %q", day)
+			}
+			body[field] = day
 		}
-		if esgMetricTo != "" {
-			body["to"] = esgMetricTo
+		if len(body) == 0 {
+			body["allTimeOption"] = "ESG.Metric.MetricData.AllTimeReportingPeriodOption"
 		}
 		if esgMetricFile != "" {
 			parsed, err := readJSONFile(esgMetricFile)
@@ -159,8 +166,8 @@ var esgReportExportCmd = &cobra.Command{
 
 func init() {
 	esgMetricListCmd.Flags().StringVar(&esgMetricFile, "file", "", "Optional JSON filter body")
-	esgMetricListCmd.Flags().StringVar(&esgMetricFrom, "from", "", "Period start")
-	esgMetricListCmd.Flags().StringVar(&esgMetricTo, "to", "", "Period end")
+	esgMetricListCmd.Flags().StringVar(&esgMetricFrom, "from", "", "First day of the reporting period (YYYY-MM-DD; default: all time)")
+	esgMetricListCmd.Flags().StringVar(&esgMetricTo, "to", "", "Last day of the reporting period (YYYY-MM-DD)")
 	esgReportGenerateCmd.Flags().StringVar(&esgReportFile, "file", "", "Path to JSON body")
 
 	esgMetricCmd.AddCommand(esgMetricListCmd, esgMetricGetCmd)

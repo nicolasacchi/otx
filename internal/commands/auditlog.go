@@ -2,13 +2,17 @@ package commands
 
 import (
 	"context"
+	"encoding/json"
+	"net/url"
+	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/tidwall/gjson"
 )
 
 var auditlogCmd = &cobra.Command{
 	Use:   "auditlog",
-	Short: "Login history + activity / change logs",
+	Short: "Login history + changes made to a user",
 }
 
 var (
@@ -41,13 +45,19 @@ last 365 days with --user. It refuses a range older than 365 days.`,
 
 var auditActivityCmd = &cobra.Command{
 	Use:   "activity",
-	Short: "Entity change/activity log",
+	Short: "Changes made to a user",
 }
 
 var auditActivitySearchCmd = &cobra.Command{
 	Use:   "search",
-	Short: "Search the activity log",
+	Short: "List the changes made to a user's profile (--user)",
+	Long: `List the changes made to the profile, the roles and the organizations of one
+user (GET /api/audit/v1/users/{userId}/activities). OneTrust documents no search
+over all users. --action, --from and --to are applied by otx to the answer.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if auditUser == "" {
+			return validationErr("--user is required: OneTrust gives the activity of one user at a time")
+		}
 		from, to, err := timeRange()
 		if err != nil {
 			return err
@@ -56,32 +66,41 @@ var auditActivitySearchCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		body := map[string]any{}
-		if auditUser != "" {
-			body["userId"] = auditUser
+		opts := paginateOpts(resolvedLimit())
+		var badDate error
+		if auditAction != "" || !from.IsZero() || !to.IsZero() {
+			opts.Keep = func(row json.RawMessage) bool {
+				what := gjson.GetBytes(row, "event").String() + "\n" + gjson.GetBytes(row, "method").String()
+				if !strings.Contains(strings.ToLower(what), strings.ToLower(auditAction)) {
+					return false
+				}
+				if from.IsZero() && to.IsZero() {
+					return true
+				}
+				at, err := rowTime(row, "date")
+				if err != nil {
+					badDate = err
+					return true
+				}
+				return !at.Before(from) && (to.IsZero() || !at.After(to))
+			}
 		}
-		if auditAction != "" {
-			body["action"] = auditAction
-		}
-		if !from.IsZero() {
-			body["from"] = apiTime(from)
-		}
-		if !to.IsZero() {
-			body["to"] = apiTime(to)
-		}
-		resp, err := c.Query(context.Background(), "/api/audit/v1/activity/search", body)
+		items, rest, err := c.PaginatePage(context.Background(), "/api/audit/v1/users/"+url.PathEscape(auditUser)+"/activities", nil, opts)
 		if err != nil {
 			return err
 		}
-		return printItems("auditlog.activity.search", resp)
+		if badDate != nil {
+			return badDate
+		}
+		return printList("auditlog.activity.search", items, rest)
 	},
 }
 
 func init() {
 	addTimeRangeFlags(auditLoginCmd, auditActivitySearchCmd)
 	auditLoginCmd.Flags().StringVar(&auditUser, "user", "", "Filter by user ID")
-	auditActivitySearchCmd.Flags().StringVar(&auditUser, "user", "", "Filter by user ID")
-	auditActivitySearchCmd.Flags().StringVar(&auditAction, "action", "", "Filter by action verb (e.g. 'modified')")
+	auditActivitySearchCmd.Flags().StringVar(&auditUser, "user", "", "User ID (required)")
+	auditActivitySearchCmd.Flags().StringVar(&auditAction, "action", "", "Only the changes whose event or method contains this text (e.g. 'edit')")
 
 	auditActivityCmd.AddCommand(auditActivitySearchCmd)
 	auditlogCmd.AddCommand(auditLoginCmd, auditActivityCmd)

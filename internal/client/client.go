@@ -112,6 +112,13 @@ func (c *Client) Delete(ctx context.Context, path string) error {
 	return err
 }
 
+// DeleteWithBody performs a DELETE request with a JSON body, which some
+// endpoints use to name what they remove.
+func (c *Client) DeleteWithBody(ctx context.Context, path string, body any) error {
+	_, err := c.doJSON(ctx, http.MethodDelete, c.buildURL(path, nil), body, false)
+	return err
+}
+
 // Raw performs a request with an explicit method and an optional raw body. The
 // content-type header is set when contentType != "".
 func (c *Client) Raw(ctx context.Context, method, path string, contentType string, body []byte) (json.RawMessage, error) {
@@ -128,6 +135,8 @@ func (c *Client) WithMaxRetries(n int) *Client {
 }
 
 // WithHeader returns a copy of the client that adds a header to each request.
+// "Accept" replaces the default one. The value of any other header is taken for
+// personal data (a data subject identifier) and is never printed.
 func (c *Client) WithHeader(name, value string) *Client {
 	cp := *c
 	cp.header = c.header.Clone()
@@ -183,14 +192,17 @@ func (c *Client) doRequest(ctx context.Context, method, rawURL string, body io.R
 func (c *Client) doRequestWithBody(ctx context.Context, method, rawURL string, bodyBytes []byte, contentType string, readOnly bool) (json.RawMessage, error) {
 	// Single chokepoint for --dry-run: every client request goes through here.
 	if c.dryRun && isWrite(method, readOnly) {
-		return nil, dryRunIntercept(method, rawURL, bodyBytes, contentType)
+		return nil, c.dryRunIntercept(method, rawURL, bodyBytes, contentType)
 	}
 	if c.verbose {
 		fmt.Fprintf(os.Stderr, "> %s %s\n", method, maskedURL(rawURL))
+		for name, value := range c.maskedHeaders() {
+			fmt.Fprintf(os.Stderr, "> %s: %s\n", name, value)
+		}
 		if len(bodyBytes) > 0 {
 			// redact.Body masks sensitive fields and caps length, superseding
 			// the previous manual 4096-byte truncation.
-			fmt.Fprintf(os.Stderr, "> Body: %s\n", redact.Body(bodyBytes))
+			fmt.Fprintf(os.Stderr, "> Body: %s\n", c.scrub(rawURL, bodyBytes))
 		}
 	}
 
@@ -217,9 +229,15 @@ func (c *Client) doRequestWithBody(ctx context.Context, method, rawURL string, b
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		if c.verbose && len(respBody) > 0 {
-			fmt.Fprintf(os.Stderr, "< Body: %s\n", redact.Body(respBody))
+			fmt.Fprintf(os.Stderr, "< Body: %s\n", c.scrub(rawURL, respBody))
 		}
-		return nil, parseAPIError(respBody, resp.StatusCode)
+		if resp.StatusCode == http.StatusNotFound && isNoRouteBody(respBody) {
+			return nil, noRouteError(resp.StatusCode, "no_endpoint", method, rawURL, "404, no such endpoint")
+		}
+		apiErr := parseAPIError(respBody, resp.StatusCode)
+		// The service can repeat the identifier that it did not find.
+		apiErr.Detail = c.scrub(rawURL, []byte(apiErr.Detail))
+		return nil, apiErr
 	}
 
 	if len(respBody) == 0 {
@@ -231,12 +249,7 @@ func (c *Client) doRequestWithBody(ctx context.Context, method, rawURL string, b
 	// not exist on the tenant, instead of a 404. Without this check the body
 	// would surface later as a cryptic "json: invalid character '<'" failure.
 	if isNonJSONBody(resp.Header.Get("Content-Type"), respBody) {
-		return nil, &APIError{
-			Status: resp.StatusCode,
-			Kind:   "non_json_response",
-			Detail: nonJSONDetail(resp.Header.Get("Content-Type")),
-			Hint:   "this API path is not available on your tenant — verify the endpoint path and that the module/scope is enabled (try 'otx config doctor')",
-		}
+		return nil, noRouteError(resp.StatusCode, "non_json_response", method, rawURL, "with its web page instead of JSON")
 	}
 	return json.RawMessage(respBody), nil
 }
@@ -255,11 +268,36 @@ func isNonJSONBody(contentType string, body []byte) bool {
 	return len(trimmed) > 0 && trimmed[0] == '<'
 }
 
-func nonJSONDetail(contentType string) string {
-	if ct := strings.TrimSpace(contentType); ct != "" {
-		return fmt.Sprintf("expected JSON but received a %q response (the OneTrust web-app shell)", ct)
+// maskedHeaders returns the headers added with WithHeader, without their values.
+func (c *Client) maskedHeaders() map[string]string {
+	out := map[string]string{}
+	for name := range c.header {
+		if name != "Accept" {
+			out[name] = redact.Marker
+		}
 	}
-	return "expected JSON but received a non-JSON (HTML) response (the OneTrust web-app shell)"
+	return out
+}
+
+// scrub masks personal data in a body or message that belongs to a request: what
+// redact.Body finds, plus the identifiers that the request itself carries in a
+// header or in the path, which can have any form.
+func (c *Client) scrub(rawURL string, b []byte) string {
+	s := redact.Body(b)
+	values := personalSegments(rawURL)
+	for name := range c.maskedHeaders() {
+		values = append(values, c.header[name]...)
+	}
+	for _, v := range values {
+		if v == "" {
+			continue
+		}
+		s = strings.ReplaceAll(s, v, redact.Marker)
+		if q, err := json.Marshal(v); err == nil {
+			s = strings.ReplaceAll(s, string(q[1:len(q)-1]), redact.Marker)
+		}
+	}
+	return s
 }
 
 func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyBytes []byte, contentType string, readOnly bool) (*http.Response, error) {
@@ -288,7 +326,9 @@ func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyByt
 			req.Header[name] = values
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("Accept", "application/json")
+		if req.Header.Get("Accept") == "" {
+			req.Header.Set("Accept", "application/json")
+		}
 		if contentType != "" && len(bodyBytes) > 0 {
 			req.Header.Set("Content-Type", contentType)
 		}
@@ -377,12 +417,15 @@ func isWrite(method string, readOnly bool) bool {
 }
 
 // dryRunIntercept prints the intended mutation to stdout and returns ErrDryRun.
-func dryRunIntercept(method, rawURL string, body []byte, contentType string) error {
+func (c *Client) dryRunIntercept(method, rawURL string, body []byte, contentType string) error {
 	out := map[string]any{"dry_run": true, "method": method, "url": maskedURL(rawURL)}
+	if h := c.maskedHeaders(); len(h) > 0 {
+		out["headers"] = h
+	}
 	switch {
 	case len(body) == 0:
 	case strings.HasPrefix(contentType, "application/json") && json.Valid(body):
-		s := redact.Body(body)
+		s := c.scrub(rawURL, body)
 		if json.Valid([]byte(s)) {
 			out["body"] = json.RawMessage(s)
 		} else {

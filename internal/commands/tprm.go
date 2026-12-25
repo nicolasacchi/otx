@@ -5,6 +5,7 @@ import (
 	"net/url"
 
 	"github.com/spf13/cobra"
+	"github.com/tidwall/gjson"
 )
 
 var tprmCmd = &cobra.Command{
@@ -16,7 +17,7 @@ var tprmCmd = &cobra.Command{
 
 var tprmVendorCmd = &cobra.Command{
 	Use:   "vendor",
-	Short: "Vendor inventory CRUD (/api/inventory/v2/inventories/vendor)",
+	Short: "Vendor inventory CRUD (/api/inventory/v2/inventories/vendors)",
 }
 
 var (
@@ -38,7 +39,7 @@ var tprmVendorListCmd = &cobra.Command{
 		if vendorListAll {
 			opts.MaxItems = 0
 		}
-		items, rest, err := c.PaginatePage(context.Background(), "/api/inventory/v2/inventories/vendor", nil, opts)
+		items, rest, err := c.PaginatePage(context.Background(), "/api/inventory/v2/inventories/vendors", nil, opts)
 		if err != nil {
 			return err
 		}
@@ -55,7 +56,7 @@ var tprmVendorGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		body, err := c.Get(context.Background(), "/api/inventory/v2/inventories/vendor/"+url.PathEscape(args[0]), nil)
+		body, err := c.Get(context.Background(), "/api/inventory/v2/inventories/vendors/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}
@@ -75,7 +76,7 @@ var tprmVendorCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		resp, err := c.Post(context.Background(), "/api/inventory/v2/inventories/vendor", body)
+		resp, err := c.Post(context.Background(), "/api/inventory/v2/inventories/vendors", body)
 		if err != nil {
 			return err
 		}
@@ -96,7 +97,7 @@ var tprmVendorUpdateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		resp, err := c.Put(context.Background(), "/api/inventory/v2/inventories/vendor/"+url.PathEscape(args[0]), body)
+		resp, err := c.Put(context.Background(), "/api/inventory/v2/inventories/vendors/"+url.PathEscape(args[0]), body)
 		if err != nil {
 			return err
 		}
@@ -113,7 +114,7 @@ var tprmVendorDeleteCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if err := c.Delete(context.Background(), "/api/inventory/v2/inventories/vendor/"+url.PathEscape(args[0])); err != nil {
+		if err := c.Delete(context.Background(), "/api/inventory/v2/inventories/vendors/"+url.PathEscape(args[0])); err != nil {
 			return err
 		}
 		return printJSONValue(map[string]any{"deleted": true, "id": args[0]})
@@ -130,7 +131,7 @@ var tprmVendorLinkChildCmd = &cobra.Command{
 			return err
 		}
 		resp, err := c.Post(context.Background(),
-			"/api/inventory/v2/inventories/"+url.PathEscape(args[0])+"/vendors/"+url.PathEscape(args[1]), nil)
+			"/api/inventory/v2/inventories/"+url.PathEscape(args[0])+"/link-vendors", []string{args[1]})
 		if err != nil {
 			return err
 		}
@@ -174,19 +175,20 @@ var (
 
 var tprmAssessListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List TPRM assessments (filter by vendor + stage)",
+	Short: "List vendor assessments (of one vendor, or by stage)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getClient()
+		if tprmAssessVendorID != "" {
+			if tprmAssessStage != "" {
+				return validationErr("--vendor and --stage cannot be used together: OneTrust gives no stage in the list of one vendor")
+			}
+			return listLinkedAssessments(tprmAssessVendorID, "INVENTORY")
+		}
+		params, err := assessmentStage(tprmAssessStage)
 		if err != nil {
 			return err
 		}
-		params := paramsWith("inventoryIds", tprmAssessVendorID, "stage", tprmAssessStage)
-		limit := resolvedLimit()
-		items, rest, err := c.PaginatePage(context.Background(), "/api/assessment/v2/assessments", params, clientPageOpts{Size: 50, MaxItems: limit})
-		if err != nil {
-			return err
-		}
-		return printList("assessment.list", items, rest)
+		params.Set("templateTypes", "VENDOR")
+		return listPages("assessment.list", assessmentsPath, params)
 	},
 }
 
@@ -195,15 +197,7 @@ var tprmAssessGetCmd = &cobra.Command{
 	Short: "Get a TPRM assessment by ID",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getClient()
-		if err != nil {
-			return err
-		}
-		body, err := c.Get(context.Background(), "/api/assessment/v2/assessments/"+url.PathEscape(args[0]), nil)
-		if err != nil {
-			return err
-		}
-		return printJSONValue(body)
+		return getAssessment(args[0])
 	},
 }
 
@@ -229,15 +223,7 @@ var tprmAssessCompleteCmd = &cobra.Command{
 	Short: "Complete (Under Review → Completed)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, err := getWriteClient()
-		if err != nil {
-			return err
-		}
-		resp, err := c.Post(context.Background(), "/api/assessment/v2/assessments/"+url.PathEscape(args[0])+"/complete", nil)
-		if err != nil {
-			return err
-		}
-		return printJSONValue(resp)
+		return completeAssessment(args[0])
 	},
 }
 
@@ -272,18 +258,10 @@ var tprmQSendCmd = &cobra.Command{
 
 var tprmQResponsesCmd = &cobra.Command{
 	Use:   "responses <assessment-id>",
-	Short: "Fetch questionnaire responses",
+	Short: "Get an assessment with its questions and responses (as 'otx assessment get')",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getClient()
-		if err != nil {
-			return err
-		}
-		body, err := c.Get(context.Background(), "/api/assessment/v2/assessments/"+url.PathEscape(args[0])+"/responses", nil)
-		if err != nil {
-			return err
-		}
-		return printJSONValue(body)
+		return getAssessment(args[0])
 	},
 }
 
@@ -313,23 +291,30 @@ var tprmQQRACmd = &cobra.Command{
 
 var tprmScoreCmd = &cobra.Command{
 	Use:   "score",
-	Short: "Vendor risk scores (incl. BitSight / SecurityScorecard surfaces)",
+	Short: "Vendor risk scores",
 }
 
 var tprmScoreGetCmd = &cobra.Command{
 	Use:   "get <vendor-id>",
-	Short: "Get a vendor's risk score",
+	Short: "Get the risk scores and levels of a vendor (from the vendor record)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, _, err := getClient()
 		if err != nil {
 			return err
 		}
-		body, err := c.Get(context.Background(), "/api/inventory/v2/inventories/vendor/"+url.PathEscape(args[0])+"/risk-score", nil)
+		body, err := c.Get(context.Background(), "/api/inventory/v2/inventories/vendors/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}
-		return printJSONValue(body)
+		vendor, out := gjson.GetBytes(body, "data"), map[string]any{}
+		if !vendor.IsObject() {
+			vendor = gjson.ParseBytes(body)
+		}
+		for _, field := range []string{"id", "name", "riskScore", "riskLevel", "inherentRiskScore", "inherentRiskLevel", "targetRiskScore", "targetRiskLevel"} {
+			out[field] = vendor.Get(field).Value()
+		}
+		return printJSONValue(out)
 	},
 }
 
@@ -338,8 +323,9 @@ func init() {
 	tprmVendorCreateCmd.Flags().StringVar(&vendorCreateFile, "file", "", "Path to JSON body (or '-')")
 	tprmVendorUpdateCmd.Flags().StringVar(&vendorUpdateFile, "file", "", "Path to JSON body (or '-')")
 	tprmAssessLaunchCmd.Flags().StringVar(&tprmAssessLaunchFile, "file", "", "Path to JSON launch body (or '-')")
-	tprmAssessListCmd.Flags().StringVar(&tprmAssessVendorID, "vendor", "", "Filter by vendor inventory ID")
-	tprmAssessListCmd.Flags().StringVar(&tprmAssessStage, "stage", "", "Filter by stage")
+	tprmAssessListCmd.Flags().StringVar(&tprmAssessVendorID, "vendor", "", "Only the assessments linked to this vendor id")
+	tprmAssessListCmd.Flags().StringVar(&tprmAssessStage, "stage", "", "Filter by stage: NOT_STARTED, IN_PROGRESS, UNDER_REVIEW, COMPLETED (not with --vendor)")
+	addCompletionFlags(tprmAssessCompleteCmd)
 	tprmQSendCmd.Flags().StringVar(&tprmQSendFile, "file", "", "Path to JSON questionnaire body")
 	tprmQQRACmd.Flags().StringVar(&tprmQQRAFile, "file", "", "Path to JSON QRA body")
 

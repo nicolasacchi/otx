@@ -2,41 +2,133 @@ package commands
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net/http"
+	"net/textproto"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/nicolasacchi/otx/internal/async"
 	"github.com/nicolasacchi/otx/internal/client"
 	"github.com/tidwall/gjson"
 )
 
-// scopesUnavailable reports whether an error from the OneTrust scope-discovery
-// endpoint (/api/access/v1/oauth/scopes) means the endpoint is simply absent on
-// this tenant — some OneTrust versions/regions don't expose it — rather than a
-// genuine failure. Callers use this to degrade gracefully instead of hard-failing.
-func scopesUnavailable(err error) bool {
-	var apiErr *client.APIError
-	if errors.As(err, &apiErr) {
-		return apiErr.Kind == "not_found" || apiErr.Kind == "non_json_response"
+// printScopes prints the OAuth scopes granted to the active credentials. They
+// come with the token: OneTrust has no endpoint that lists scopes.
+func printScopes(c *client.Client) error {
+	scopes, err := c.Tokens().Scopes(context.Background())
+	if err != nil {
+		return err
 	}
-	return false
+	if len(scopes) == 0 {
+		return printJSONValue(map[string]any{
+			"ok":        false,
+			"available": false,
+			"detail":    scopesUnknown(c),
+			"hint":      scopesHint,
+		})
+	}
+	rows := make([]map[string]string, len(scopes))
+	for i, s := range scopes {
+		rows[i] = map[string]string{"scope": s}
+	}
+	body, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	return printData("auth.scopes.list", body)
 }
 
-// renderScopesUnavailable prints a clean, exit-0 envelope explaining that the
-// tenant does not expose the scope-discovery endpoint.
-func renderScopesUnavailable() error {
-	return printJSONValue(map[string]any{
-		"ok":        false,
-		"available": false,
-		"detail":    "OneTrust scope-discovery endpoint (/api/access/v1/oauth/scopes) is not available on this tenant",
-		"hint":      "inspect granted scopes in the OneTrust UI: Global Settings → Access Management → Client Credentials",
-	})
+const scopesHint = "inspect granted scopes in the OneTrust UI: Global Settings → Access Management → Client Credentials"
+
+// scopesUnknown says why the scopes of the active credentials are not known.
+func scopesUnknown(c *client.Client) string {
+	if c.Tokens().IsStatic() {
+		return "OneTrust tells the scopes only when it issues an OAuth token, and an API key needs no token"
+	}
+	return "the token response of this tenant does not name the granted scopes"
+}
+
+// probeToken calls a small endpoint to prove that the service accepts the
+// token. A missing scope proves it too: only a refused token gives a 401.
+func probeToken(c *client.Client) error {
+	_, err := c.Get(context.Background(), "/api/scim/v3/ResourceTypes", nil)
+	var apiErr *client.APIError
+	if errors.As(err, &apiErr) && apiErr.Status == http.StatusForbidden {
+		return nil
+	}
+	return err
+}
+
+// getDetails prints the answer to a GET as it is.
+func getDetails(path string, params url.Values) error {
+	c, _, err := getClient()
+	if err != nil {
+		return err
+	}
+	body, err := c.Get(context.Background(), path, params)
+	if err != nil {
+		return err
+	}
+	return printJSONValue(body)
+}
+
+// listPages prints a list that OneTrust serves page by page to GET requests.
+func listPages(command, path string, params url.Values) error {
+	c, _, err := getClient()
+	if err != nil {
+		return err
+	}
+	items, rest, err := c.PaginatePage(context.Background(), path, params, paginateOpts(resolvedLimit()))
+	if err != nil {
+		return err
+	}
+	return printList(command, items, rest)
+}
+
+// queryPages prints a list that OneTrust serves page by page to read-only POST
+// requests with a filter body.
+func queryPages(command, path string, filter any) error {
+	c, _, err := getClient()
+	if err != nil {
+		return err
+	}
+	items, rest, err := c.PaginateQuery(context.Background(), path, nil, filter, paginateOpts(resolvedLimit()))
+	if err != nil {
+		return err
+	}
+	return printList(command, items, rest)
+}
+
+// oneOf returns the documented value that s names in any case, or a validation
+// error: OneTrust may ignore a wrong filter value and return every row.
+func oneOf(flag, s string, allowed ...string) (string, error) {
+	for _, a := range allowed {
+		if strings.EqualFold(s, a) {
+			return a, nil
+		}
+	}
+	return "", validationErr("%s %q is not one of %s", flag, s, strings.Join(allowed, ", "))
+}
+
+// readJSONObject reads a request body that must be a JSON object.
+func readJSONObject(path string) (map[string]any, error) {
+	body, err := readJSONFile(path)
+	if err != nil {
+		return nil, err
+	}
+	obj, ok := body.(map[string]any)
+	if !ok {
+		return nil, validationErr("--file %s must contain a JSON object, got %T", path, body)
+	}
+	return obj, nil
 }
 
 // printFailedJob prints a job that ended without completing, and returns err so
@@ -88,24 +180,42 @@ func scimPaginateOpts(limit int) clientSCIMOpts {
 	return clientSCIMOpts{Count: 50, MaxItems: limit}
 }
 
-// buildMultipart reads a file from disk and packages it as a multipart/form-data
-// body with field name "file". Returns the body bytes and the Content-Type
-// (which includes the random boundary) so the caller can hand both to
-// client.Raw.
-func buildMultipart(path string) ([]byte, string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, "", fmt.Errorf("open %s: %w", path, err)
+// buildMultipart packages the file at path ("-" is stdin) as the "file" part of
+// a multipart/form-data body, after a JSON part for each entry of parts. It
+// returns the body and its Content-Type, for client.Raw.
+func buildMultipart(path string, parts map[string]any) ([]byte, string, error) {
+	var content []byte
+	var err error
+	name := filepath.Base(path)
+	if path == "-" {
+		name = "stdin.json"
+		content, err = io.ReadAll(os.Stdin)
+	} else {
+		content, err = os.ReadFile(path)
 	}
-	defer func() { _ = f.Close() }()
-
-	var buf bytes.Buffer
-	w := multipart.NewWriter(&buf)
-	part, err := w.CreateFormFile("file", filepath.Base(path))
 	if err != nil {
 		return nil, "", err
 	}
-	if _, err := io.Copy(part, f); err != nil {
+
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	for field, value := range parts {
+		part, err := w.CreatePart(textproto.MIMEHeader{
+			"Content-Disposition": {fmt.Sprintf(`form-data; name=%q`, field)},
+			"Content-Type":        {"application/json"},
+		})
+		if err != nil {
+			return nil, "", err
+		}
+		if err := json.NewEncoder(part).Encode(value); err != nil {
+			return nil, "", err
+		}
+	}
+	part, err := w.CreateFormFile("file", name)
+	if err != nil {
+		return nil, "", err
+	}
+	if _, err := part.Write(content); err != nil {
 		return nil, "", err
 	}
 	if err := w.Close(); err != nil {
