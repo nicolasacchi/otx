@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/jedib0t/go-pretty/v6/table"
@@ -14,7 +15,7 @@ type FormatFunc func(any) string
 
 type ColumnDef struct {
 	Header string
-	Key    string // dot-separated path supported via gjson-like lookup; for now plain key
+	Key    string // a key, or a path into objects and arrays: "versions.0.label"
 	Format FormatFunc
 }
 
@@ -30,21 +31,21 @@ var commandColumns = map[string][]ColumnDef{
 	},
 	"auth.scopes.list": {
 		{Header: "SCOPE", Key: "scope"},
-		{Header: "DESCRIPTION", Key: "description", Format: Truncate80},
 	},
 
 	// --- consent ---
 	"consent.receipt.list": {
-		{Header: "ID", Key: "Id"},
-		{Header: "DATA SUBJECT", Key: "DataSubjectIdentifier", Format: Truncate80},
-		{Header: "PURPOSE", Key: "PurposeName", Format: Truncate80},
-		{Header: "CREATED", Key: "Created"},
+		{Header: "ID", Key: "id"},
+		{Header: "DATA SUBJECT", Key: "dataSubjectIdentifier", Format: Truncate80},
+		{Header: "COLLECTION POINT", Key: "collectionPointName", Format: Truncate80},
+		{Header: "CREATED", Key: "consentCreationDate"},
 	},
 	"consent.purpose.list": {
-		{Header: "ID", Key: "Id"},
-		{Header: "NAME", Key: "Name"},
-		{Header: "STATUS", Key: "Status"},
-		{Header: "VERSION", Key: "Version"},
+		{Header: "ID", Key: "purposeId"},
+		{Header: "NAME", Key: "versions.0.label", Format: Truncate80},
+		{Header: "STATUS", Key: "versions.0.status"},
+		{Header: "VERSION", Key: "versions.0.version"},
+		{Header: "PUBLISHED", Key: "publishedDate"},
 	},
 	"consent.group.list": {
 		{Header: "ID", Key: "consentGroupId"},
@@ -53,21 +54,21 @@ var commandColumns = map[string][]ColumnDef{
 	},
 	"consent.collection-point.list": {
 		{Header: "ID", Key: "Id"},
-		{Header: "NAME", Key: "Name"},
-		{Header: "TYPE", Key: "Type"},
+		{Header: "NAME", Key: "Name", Format: Truncate80},
+		{Header: "TYPE", Key: "CollectionPointType"},
 		{Header: "STATUS", Key: "Status"},
 	},
 	"consent.subject.list": {
-		{Header: "ID", Key: "Id"},
-		{Header: "IDENTIFIER", Key: "Identifier", Format: Truncate80},
-		{Header: "CREATED", Key: "Created"},
+		{Header: "ID", Key: "id"},
+		{Header: "IDENTIFIER", Key: "identifier", Format: Truncate80},
+		{Header: "CREATED", Key: "createdDate"},
 	},
 
 	// --- ucpm ---
 	"ucpm.subject.list": {
-		{Header: "ID", Key: "Id"},
-		{Header: "IDENTIFIER", Key: "Identifier", Format: Truncate80},
-		{Header: "CREATED", Key: "Created"},
+		{Header: "ID", Key: "id"},
+		{Header: "IDENTIFIER", Key: "identifier", Format: Truncate80},
+		{Header: "CREATED", Key: "createdDate"},
 	},
 
 	// --- auth.token ---
@@ -78,25 +79,25 @@ var commandColumns = map[string][]ColumnDef{
 
 	// --- dsar ---
 	"dsar.request.list": {
-		{Header: "ID", Key: "id"},
-		{Header: "STAGE", Key: "stage"},
-		{Header: "TYPE", Key: "requestType"},
-		{Header: "SUBJECT", Key: "dataSubjectIdentifier", Format: Truncate80},
-		{Header: "CREATED", Key: "createdDate"},
+		{Header: "ID", Key: "requestQueueRefId"},
+		{Header: "STAGE", Key: "status"},
+		{Header: "TYPES", Key: "requestTypes", Format: Truncate80},
+		{Header: "SUBJECT", Key: "email", Format: Truncate80},
+		{Header: "CREATED", Key: "dateCreated"},
 	},
 	"dsar.subtask.list": {
-		{Header: "ID", Key: "id"},
-		{Header: "NAME", Key: "name"},
-		{Header: "STATUS", Key: "status"},
+		{Header: "ID", Key: "subTaskId"},
+		{Header: "NAME", Key: "subTaskName", Format: Truncate80},
+		{Header: "STATUS", Key: "subTaskStatus"},
 	},
 
 	// --- assessment ---
 	"assessment.list": {
 		{Header: "ID", Key: "assessmentId"},
 		{Header: "NAME", Key: "name", Format: Truncate80},
-		{Header: "STAGE", Key: "stage"},
+		{Header: "STAGE", Key: "status"},
 		{Header: "TEMPLATE", Key: "templateName", Format: Truncate80},
-		{Header: "CREATED", Key: "createdDate"},
+		{Header: "CREATED", Key: "createDt"},
 	},
 
 	// --- workflow ---
@@ -134,6 +135,7 @@ var commandColumns = map[string][]ColumnDef{
 	"role.list": {
 		{Header: "ID", Key: "id"},
 		{Header: "NAME", Key: "name"},
+		{Header: "SOURCE", Key: "source"},
 		{Header: "DESCRIPTION", Key: "description", Format: Truncate80},
 	},
 	"credential.client.list": {
@@ -147,9 +149,10 @@ var commandColumns = map[string][]ColumnDef{
 		{Header: "CREATED", Key: "createdDate"},
 	},
 	"org.list": {
-		{Header: "ID", Key: "id"},
-		{Header: "NAME", Key: "name"},
-		{Header: "PARENT", Key: "parentId"},
+		{Header: "ID", Key: "organizationId"},
+		{Header: "EXTERNAL ID", Key: "externalId"},
+		{Header: "NAME", Key: "name", Format: Truncate80},
+		{Header: "PARENT", Key: "parentOrganizationId"},
 	},
 
 	// --- webhook ---
@@ -178,34 +181,35 @@ var commandColumns = map[string][]ColumnDef{
 	"tprm.vendor.list": {
 		{Header: "ID", Key: "id"},
 		{Header: "NAME", Key: "name", Format: Truncate80},
-		{Header: "STATUS", Key: "status"},
-		{Header: "RISK", Key: "riskRating"},
+		{Header: "STATUS", Key: "status.key"},
+		{Header: "RISK", Key: "riskLevel"},
 	},
 
 	// --- datamap ---
 	"datamap.inventory.list": {
 		{Header: "ID", Key: "id"},
 		{Header: "NAME", Key: "name", Format: Truncate80},
-		{Header: "TYPE", Key: "type"},
-		{Header: "STATUS", Key: "status"},
+		{Header: "ORGANIZATION", Key: "organization.value", Format: Truncate80},
+		{Header: "STATUS", Key: "status.key"},
 	},
 	"datamap.classification.list": {
 		{Header: "ID", Key: "id"},
-		{Header: "NAME", Key: "name"},
-		{Header: "LEVEL", Key: "level"},
+		{Header: "NAME", Key: "name", Format: Truncate80},
+		{Header: "SOURCE", Key: "source"},
 	},
 
 	// --- discovery ---
 	"discovery.scan.list": {
 		{Header: "ID", Key: "id"},
 		{Header: "NAME", Key: "name", Format: Truncate80},
+		{Header: "DATA SOURCE", Key: "sourceSystemId"},
 		{Header: "STATUS", Key: "status"},
 		{Header: "CREATED", Key: "createdDate"},
 	},
 	"discovery.detector.list": {
 		{Header: "ID", Key: "id"},
-		{Header: "NAME", Key: "name"},
-		{Header: "TYPE", Key: "type"},
+		{Header: "NAME", Key: "name", Format: Truncate80},
+		{Header: "TYPE", Key: "detectorType"},
 	},
 
 	// --- risk ---
@@ -219,10 +223,11 @@ var commandColumns = map[string][]ColumnDef{
 
 	// --- audit/incident/policy (P4) ---
 	"audit.workpaper.list": {
-		{Header: "ID", Key: "id"},
-		{Header: "NAME", Key: "name", Format: Truncate80},
-		{Header: "STATUS", Key: "status"},
-		{Header: "AUDIT", Key: "auditId"},
+		{Header: "ID", Key: "workpaperId"},
+		{Header: "NUMBER", Key: "number"},
+		{Header: "CONTROL", Key: "entityDetail.name", Format: Truncate80},
+		{Header: "STAGE", Key: "stage.name"},
+		{Header: "AUDIT", Key: "auditName", Format: Truncate80},
 	},
 	"audit.finding.list": {
 		{Header: "ID", Key: "id"},
@@ -231,22 +236,23 @@ var commandColumns = map[string][]ColumnDef{
 		{Header: "STATUS", Key: "status"},
 	},
 	"incident.list": {
-		{Header: "ID", Key: "id"},
-		{Header: "TITLE", Key: "title", Format: Truncate80},
-		{Header: "SEVERITY", Key: "severity"},
-		{Header: "STATUS", Key: "status"},
+		{Header: "ID", Key: "incidentId"},
+		{Header: "NAME", Key: "name", Format: Truncate80},
+		{Header: "TYPE", Key: "incidentTypeName"},
+		{Header: "STAGE", Key: "incidentStageName"},
 		{Header: "CREATED", Key: "createdDate"},
 	},
 	"policy.policy.list": {
-		{Header: "ID", Key: "id"},
+		{Header: "ID", Key: "guid"},
 		{Header: "NAME", Key: "name", Format: Truncate80},
-		{Header: "TYPE", Key: "type"},
-		{Header: "STATUS", Key: "status"},
+		{Header: "ORGANIZATION", Key: "organizationName", Format: Truncate80},
+		{Header: "EFFECTIVE", Key: "effectiveDate"},
 	},
 	"policy.notice.list": {
 		{Header: "ID", Key: "id"},
-		{Header: "TITLE", Key: "title", Format: Truncate80},
-		{Header: "VERSION", Key: "version"},
+		{Header: "VERSIONS", Key: "numberOfVersions"},
+		{Header: "LAST PUBLISHED", Key: "lastPublishedDate"},
+		{Header: "CREATED", Key: "createdDate"},
 	},
 	"policy.template.list": {
 		{Header: "ID", Key: "id"},
@@ -256,10 +262,11 @@ var commandColumns = map[string][]ColumnDef{
 
 	// --- esg / ethics / coi (P5) ---
 	"esg.metric.list": {
-		{Header: "ID", Key: "id"},
-		{Header: "NAME", Key: "name", Format: Truncate80},
-		{Header: "PERIOD", Key: "reportingPeriod"},
-		{Header: "VALUE", Key: "value"},
+		{Header: "ID", Key: "metricId"},
+		{Header: "NAME", Key: "metricName", Format: Truncate80},
+		{Header: "FRAMEWORK", Key: "frameworkName"},
+		{Header: "VALUE", Key: "aggregatedTotalValue"},
+		{Header: "UNIT", Key: "uom"},
 	},
 	"esg.framework.list": {
 		{Header: "ID", Key: "id"},
@@ -278,6 +285,41 @@ var commandColumns = map[string][]ColumnDef{
 		{Header: "CREATED", Key: "createdDate"},
 	},
 
+	"ucpm.preference.get": {
+		{Header: "PURPOSE ID", Key: "id"},
+		{Header: "NAME", Key: "name", Format: Truncate80},
+		{Header: "STATUS", Key: "status"},
+		{Header: "LAST TRANSACTION", Key: "lastTransactionDate"},
+	},
+
+	"assessment.link.list": {
+		{Header: "ID", Key: "assessmentId"},
+		{Header: "NUMBER", Key: "assessmentNumber"},
+		{Header: "NAME", Key: "assessmentName", Format: Truncate80},
+		{Header: "LINK", Key: "linkType"},
+	},
+
+	"assessment.result.list": {
+		{Header: "ID", Key: "id"},
+		{Header: "NAME", Key: "name", Format: Truncate80},
+		{Header: "TEMPLATE TYPE", Key: "templateType"},
+		{Header: "ACTIVE", Key: "active"},
+	},
+
+	"datamap.link.list": {
+		{Header: "LINK ID", Key: "inventoryAssociationId"},
+		{Header: "INVENTORY ID", Key: "inventoryId"},
+	},
+
+	"audit.plan.list": {
+		{Header: "ID", Key: "auditId"},
+		{Header: "NUMBER", Key: "number"},
+		{Header: "NAME", Key: "name", Format: Truncate80},
+		{Header: "STAGE", Key: "stage.name"},
+		{Header: "START", Key: "startDate"},
+		{Header: "END", Key: "endDate"},
+	},
+
 	// --- auditlog ---
 	"auditlog.login-history": {
 		{Header: "USER", Key: "userId"},
@@ -286,10 +328,12 @@ var commandColumns = map[string][]ColumnDef{
 		{Header: "TIMESTAMP", Key: "createDT"},
 	},
 	"auditlog.activity.search": {
-		{Header: "USER", Key: "userId"},
-		{Header: "ACTION", Key: "action"},
-		{Header: "ENTITY", Key: "entityType"},
-		{Header: "TIMESTAMP", Key: "timestamp"},
+		{Header: "EVENT", Key: "event"},
+		{Header: "FIELD", Key: "fieldName"},
+		{Header: "OLD", Key: "oldValue", Format: Truncate80},
+		{Header: "NEW", Key: "newValue", Format: Truncate80},
+		{Header: "BY", Key: "updatedBy"},
+		{Header: "DATE", Key: "date"},
 	},
 }
 
@@ -327,7 +371,7 @@ func PrintTable(command string, data json.RawMessage) error {
 	for _, row := range rows {
 		r := make(table.Row, len(columns))
 		for i, col := range columns {
-			val := row[col.Key]
+			val := lookup(row, col.Key)
 			if col.Format != nil {
 				r[i] = col.Format(val)
 			} else {
@@ -339,6 +383,25 @@ func PrintTable(command string, data json.RawMessage) error {
 
 	t.Render()
 	return nil
+}
+
+// lookup reads a column key from a row; nil when the path does not exist.
+func lookup(row any, path string) any {
+	for _, key := range strings.Split(path, ".") {
+		switch v := row.(type) {
+		case map[string]any:
+			row = v[key]
+		case []any:
+			i, err := strconv.Atoi(key)
+			if err != nil || i < 0 || i >= len(v) {
+				return nil
+			}
+			row = v[i]
+		default:
+			return nil
+		}
+	}
+	return row
 }
 
 func formatValue(v any) string {

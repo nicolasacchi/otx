@@ -2,9 +2,12 @@ package commands
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
+	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/tidwall/gjson"
 )
 
 var incidentCmd = &cobra.Command{
@@ -19,17 +22,25 @@ var (
 	incAdvanceTo  string
 )
 
+const incidentSearchPath = "/api/incident/v1/incidents/search"
+
+var incidentsNewestFirst = url.Values{"sort": {"createdDate,desc"}}
+
 var incListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List incidents",
+	Short: "List incidents, newest first (POST /api/incident/v1/incidents/search)",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, _, err := getClient()
 		if err != nil {
 			return err
 		}
-		params := paramsWith("stage", incListStage)
-		limit := resolvedLimit()
-		items, rest, err := c.PaginatePage(context.Background(), "/api/incident/v2/incidents", params, clientPageOpts{Size: 50, MaxItems: limit})
+		opts := paginateOpts(resolvedLimit())
+		if incListStage != "" {
+			opts.Keep = func(row json.RawMessage) bool {
+				return strings.EqualFold(gjson.GetBytes(row, "incidentStageName").String(), incListStage)
+			}
+		}
+		items, rest, err := c.PaginateQuery(context.Background(), incidentSearchPath, incidentsNewestFirst, map[string]any{}, opts)
 		if err != nil {
 			return err
 		}
@@ -46,7 +57,7 @@ var incGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		body, err := c.Get(context.Background(), "/api/incident/v2/incidents/"+url.PathEscape(args[0]), nil)
+		body, err := c.Get(context.Background(), "/api/incident/v1/incidents/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}
@@ -66,7 +77,7 @@ var incCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		resp, err := c.Post(context.Background(), "/api/incident/v2/incidents", body)
+		resp, err := c.Post(context.Background(), "/api/incident/v1/incidents", body)
 		if err != nil {
 			return err
 		}
@@ -76,7 +87,7 @@ var incCreateCmd = &cobra.Command{
 
 var incUpdateCmd = &cobra.Command{
 	Use:   "update <incident-id>",
-	Short: "Update an incident (PATCH)",
+	Short: "Update an incident (PUT: the body needs name, incidentTypeName and orgGroupId)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getWriteClient()
@@ -87,7 +98,7 @@ var incUpdateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		resp, err := c.Patch(context.Background(), "/api/incident/v2/incidents/"+url.PathEscape(args[0]), body)
+		resp, err := c.Put(context.Background(), "/api/incident/v1/incidents/"+url.PathEscape(args[0]), body)
 		if err != nil {
 			return err
 		}
@@ -107,9 +118,9 @@ var incAdvanceCmd = &cobra.Command{
 		if incAdvanceTo == "" {
 			return validationErr("--to is required (target stage)")
 		}
-		resp, err := c.Patch(context.Background(),
-			"/api/incident/v2/incidents/"+url.PathEscape(args[0]),
-			map[string]any{"stage": incAdvanceTo})
+		resp, err := c.Post(context.Background(),
+			"/api/incident/v1/assignments/entities/"+url.PathEscape(args[0])+"/stage",
+			map[string]any{"nextStageName": incAdvanceTo})
 		if err != nil {
 			return err
 		}
@@ -118,10 +129,10 @@ var incAdvanceCmd = &cobra.Command{
 }
 
 func init() {
-	incListCmd.Flags().StringVar(&incListStage, "stage", "", "Filter by stage")
+	incListCmd.Flags().StringVar(&incListStage, "stage", "", "Only the incidents in this stage, by name (otx filters the answer)")
 	incCreateCmd.Flags().StringVar(&incCreateFile, "file", "", "Path to JSON body")
-	incUpdateCmd.Flags().StringVar(&incUpdateFile, "file", "", "Path to JSON patch body")
-	incAdvanceCmd.Flags().StringVar(&incAdvanceTo, "to", "", "Target workflow stage")
+	incUpdateCmd.Flags().StringVar(&incUpdateFile, "file", "", "Path to JSON body")
+	incAdvanceCmd.Flags().StringVar(&incAdvanceTo, "to", "", "Name of the target workflow stage")
 
 	incidentCmd.AddCommand(incListCmd, incGetCmd, incCreateCmd, incUpdateCmd, incAdvanceCmd)
 	rootCmd.AddCommand(incidentCmd)

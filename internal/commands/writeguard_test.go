@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -19,22 +20,37 @@ import (
 
 // readOnlyPosts lists the commands that legitimately POST without being
 // writes (search / aggregate / query endpoints). Keyed by command path.
-var readOnlyPosts = map[string]string{
-	"otx auditlog activity search": "/api/audit/v1/activity/search",
-	"otx esg metric list":          "/api/esg-management/v1/metrics/metric-details",
-	"otx consent receipt list":     "/api/consent/v2/receipts",
-	"otx overview":                 "/api/consent/v2/receipts",
-	"otx workflow workflow export": "/api/workflow/v1/workflows/x/export",
+var readOnlyPosts = map[string][]string{
+	"otx esg metric list":      {"/api/esg-management/v1/metrics/metric-details"},
+	"otx consent receipt list": {"/api/consent/v2/receipts"},
+	"otx consent receipt get":  {"/api/consent/v2/receipts"},
+	"otx overview":             {"/api/consent/v2/receipts", "/api/incident/v1/incidents/search"},
+	"otx incident list":        {"/api/incident/v1/incidents/search"},
+	"otx risk it-risk list":    {"/api/risk/v2/risks/pages"},
+	"otx assessment risk list": {"/api/risk/v2/risks/ASSESSMENT/x/risks"},
+	"otx audit workpaper list": {"/api/audit-management/v1/audit-workpapers/pages"},
+	"otx audit plan list":      {"/api/audit-management/v1/audits/pages"},
 }
 
 // flagHints supplies the minimum input a command needs to get as far as its
 // write call (files, required flags).
 var flagHints = map[string][]string{
-	"otx dsar stage update":         {"--stage", "COMPLETE"},
-	"otx incident workflow-advance": {"--to", "CLOSED"},
-	"otx user group add-user":       {"--user-ids", "a,b"},
-	"otx user group remove-user":    {"--user-ids", "a,b"},
-	"otx export bulk create":        {"--type", "CONSENT_RECEIPTS", "--from", "2026-11-01", "--to", "2026-11-10"},
+	"otx dsar stage update":            {"--stage", "COMPLETE"},
+	"otx incident workflow-advance":    {"--to", "CLOSED"},
+	"otx user group add-user":          {"--user-ids", "a,b"},
+	"otx user group remove-user":       {"--user-ids", "a,b"},
+	"otx role assign":                  {"--user", "u", "--org", "o"},
+	"otx role revoke":                  {"--user", "u", "--org", "o"},
+	"otx org delete":                   {"--target", "t"},
+	"otx attach upload":                {"--ref", "r"},
+	"otx assessment link add":          {"--to", "a"},
+	"otx assessment link list":         {"--reference-type", "INVENTORY"},
+	"otx assessment attachment upload": {"--section", "s", "--question", "q"},
+	"otx dsar request create":          {"--template", "t"},
+	"otx ucpm preference update":       {"--preference-center", "p", "--data-subject-id", "d"},
+	"otx ucpm subject create":          {"--data-subject-id", "d"},
+	"otx auditlog activity search":     {"--user", "u"},
+	"otx export bulk create":           {"--type", "CONSENT_RECEIPTS", "--from", "2026-11-01", "--to", "2026-11-10"},
 }
 
 type recordedReq struct{ method, path string }
@@ -51,7 +67,7 @@ func (f *fakeRT) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{
 		StatusCode: 200,
 		Header:     http.Header{"Content-Type": []string{"application/json"}},
-		Body:       io.NopCloser(strings.NewReader(`{"status":"COMPLETED","stage":"COMPLETED","state":"COMPLETED"}`)),
+		Body:       io.NopCloser(strings.NewReader(`{"status":"COMPLETED","stage":"COMPLETED","state":"COMPLETED","taskName":"t"}`)),
 		Request:    r,
 	}, nil
 }
@@ -159,10 +175,7 @@ func isStateChanging(cmdPath string, r recordedReq) bool {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return false
 	}
-	if p, ok := readOnlyPosts[cmdPath]; ok && r.method == http.MethodPost && r.path == p {
-		return false
-	}
-	return true
+	return r.method != http.MethodPost || !slices.Contains(readOnlyPosts[cmdPath], r.path)
 }
 
 func writeLocked(err error) bool {
@@ -246,7 +259,7 @@ func TestWriteGuardAcrossCommandTree(t *testing.T) {
 		// --yes must behave exactly like --confirm.
 		if writeSet[path] {
 			res = runLeaf(t, leaf, "--yes", "--dry-run")
-			if !errors.Is(res.err, client.ErrDryRun) || len(res.reqs) != 0 {
+			if !errors.Is(res.err, client.ErrDryRun) || slices.ContainsFunc(res.reqs, func(r recordedReq) bool { return isStateChanging(path, r) }) {
 				t.Errorf("%s: --yes --dry-run: err=%v reqs=%v", path, res.err, res.reqs)
 			}
 		}
@@ -274,14 +287,10 @@ func TestReadOnlyPostsStillRunUnderDryRun(t *testing.T) {
 			continue
 		}
 		res := runLeaf(t, leaf, "--dry-run")
-		got := false
-		for _, r := range res.reqs {
-			if r.method == http.MethodPost && strings.HasPrefix(r.path, "/api/") && (r.path == want || strings.HasSuffix(want, "/export")) {
-				got = true
+		for _, path := range want {
+			if !slices.Contains(res.reqs, recordedReq{http.MethodPost, path}) {
+				t.Errorf("%s: read-only POST %s was not sent under --dry-run (err=%v reqs=%v)", leaf.CommandPath(), path, res.err, res.reqs)
 			}
-		}
-		if !got {
-			t.Errorf("%s: read-only POST %s was not sent under --dry-run (err=%v reqs=%v)", leaf.CommandPath(), want, res.err, res.reqs)
 		}
 		seen++
 	}

@@ -10,10 +10,11 @@ read-only by default with writes gated behind `--confirm` + write credentials.
 OneTrust REST endpoint group: auth, config, consent (CMP), ucpm, dsar,
 assessment, workflow, user (SCIM 2.0), role, credential, org, webhook, attach,
 export, auditlog, tprm, datamap, discovery, risk, audit, incident, policy, esg,
-ethics, coi, plus a parallel `overview` fan-out across modules. Ethics-hotline
-and CoI surfaces are partially documented at the API level — those commands
-probe the inferred endpoints and emit `kind:not_publicly_documented` on 404
-rather than failing silently.
+ethics, coi, plus a parallel `overview` fan-out across modules.
+
+The commands call the endpoints of the public
+[OneTrust API reference](https://developer.onetrust.com). The endpoints of some
+commands are not in it (see [Undocumented endpoints](#undocumented-endpoints)).
 
 ## Install
 
@@ -41,7 +42,7 @@ otx config add production-eu \
   --client-secret "..." \
   --base-url      "https://app-eu.onetrust.com"
 
-otx config doctor   # token exchange + scope discovery probe
+otx config doctor   # token exchange + granted scopes
 ```
 
 ### Write safety
@@ -54,13 +55,14 @@ OneTrust refuses it only if that pair has no write scope. An API key is used for
 reads and writes alike.
 Without `--confirm` you get `kind:write_locked` (exit 6). With `--confirm` but
 read-only credentials you get `kind:forbidden_scope` (exit 2).
-With `--dry-run` (alone, no `--confirm` needed) a write prints `{dry_run, method, url, body}`
-and exits 0 without any request being sent. A body over 4,096 bytes is cut: `body` is then a
+With `--dry-run` (alone, no `--confirm` needed) a write prints `{dry_run, method, url, headers, body}`
+(`headers` only for a header that names a data subject, with its value masked)
+and exits 0 without sending the write; reads still run. A body over 4,096 bytes is cut: `body` is then a
 string, with `body_truncated: true` and the full size in `body_bytes`. A write with neither flag is `write_locked`.
 
 Retries: network errors and HTTP 5xx are retried only for idempotent methods
 (GET/HEAD/PUT/DELETE/OPTIONS) and read-only POST queries (search/aggregate
-endpoints); a plain POST/PATCH is never replayed. HTTP 429 is retried for every
+endpoints; several lists are POST queries, and need no `--confirm`); a plain POST/PATCH is never replayed. HTTP 429 is retried for every
 method; `Retry-After` waits are capped at 60s.
 
 ## Global flags
@@ -78,15 +80,15 @@ method; `Retry-After` waits are capped at 60s.
 | `--quiet` | false | No notes on stderr |
 | `--confirm`, `--yes` | false | Required for any write (`--yes` is an alias) |
 | `--dry-run` | false | Print the intended write (method, URL, body) and exit 0 without sending it; reads still run |
-| `--verbose` | false | Log requests/responses to stderr. In the URL, personal data is masked as for `--timing` (also in `--dry-run` previews and network errors) |
+| `--verbose` | false | Log requests/responses to stderr. In the URL, personal data is masked as for `--timing` (also in `--dry-run` previews and errors), and so is a data subject identifier sent in a header |
 | `--timing` | false | Print the duration of each HTTP request to stderr, retries and token requests included (`timing: GET <url without query> 200 123ms`). In the path, data subject identifiers, e-mail addresses and phone-like numbers are masked |
 
 Time ranges: `consent receipt list`, `auditlog login-history` and
 `auditlog activity search` take `--from` and `--to` as `1h`, `7d`, `now-2h`,
-`2026-05-19` (00:00 UTC), RFC3339 or an epoch, and send them as UTC. `--from`
+`2026-05-19` (00:00 UTC), RFC3339 or an epoch, and read them as UTC. `--from`
 alone ends now. An invalid value stops the command with exit code 3. Other
 commands do not have these flags, except for `export bulk create` (yyyy-mm-dd)
-and `esg metric list` (reporting periods).
+and `esg metric list` (yyyy-mm-dd).
 
 ## Commands
 
@@ -99,13 +101,11 @@ otx overview --window 24h
 Parallel fan-out across modules — single-call snapshot. Each section runs
 concurrently with its own error envelope on failure (so a partial outage
 doesn't abort the call). Sections: `consent_receipts`, `dsar_open`,
-`assessment_under_review`, `incidents_recent`, `vendors`, `webhooks`, `auth`
+`assessment_under_review`, `incidents_recent`, `vendors`, `auth`
 (token expires_in), `scopes` (count granted).
 
-The API gives no total for consent receipts, so otx counts them: above 1000 the
-section has `"total": 1000, "more": true`.
-
-
+Consent receipts, DSAR requests and recent incidents have no total in the API, so
+otx counts them: above 1000 the section has 1000 and `"more": true`.
 
 ### `otx config`
 
@@ -116,7 +116,7 @@ otx config remove <name>
 otx config use <name>            # set as default profile
 otx config list                  # all profiles, secrets masked
 otx config current               # active profile + config path
-otx config doctor                # OAuth token + scope discovery
+otx config doctor                # OAuth token + granted scopes
 ```
 
 ### `otx auth`
@@ -125,17 +125,21 @@ otx config doctor                # OAuth token + scope discovery
 otx auth token get            # masked bearer preview + expires_at
 otx auth token get --reveal   # print the full bearer (default is masked)
 otx auth token refresh        # invalidate cache and re-fetch (masked)
-otx auth token validate       # probe a token-gated endpoint
+otx auth token validate       # does OneTrust accept the token?
 otx auth scopes list          # OAuth scopes granted to current credentials
-otx auth scopes check <scope> # boolean check for one scope
+otx auth scopes check <scope> # true, false or "unknown"
 ```
+
+OneTrust has no endpoint that lists scopes: otx reads them from the answer to the
+token request. With an API key they are not known. `role scope list` and
+`credential scope list` print the same list.
 
 ### `otx consent`
 
 ```bash
 otx consent receipt list --from 24h
 otx consent receipt list --data-subject-id <identifier>   # not together with --from/--to
-otx consent receipt get <data-subject-id>
+otx consent receipt get <identifier>
 otx consent receipt create --file body.json --confirm     # POST /request/v1/consentreceipts/identified
 otx consent receipt bulk   --file body.json --confirm     # POST /request/v1/consentreceipts/bulk
 
@@ -149,16 +153,20 @@ otx consent group settings
 otx consent collection-point list
 
 otx consent subject list
-otx consent subject get <data-subject-id>            # v4
+otx consent subject get <identifier>
 ```
+
+`<identifier>` is what identifies the data subject to OneTrust, for example an
+e-mail address, not a UUID.
 
 ### `otx ucpm`
 
 ```bash
-otx ucpm preference get <data-subject-id>            # v4
-otx ucpm preference update --file body.json --confirm
-otx ucpm subject get <data-subject-id>
-otx ucpm subject create --file body.json --confirm
+otx ucpm preference get <identifier>
+otx ucpm preference update --preference-center <uuid> --data-subject-id <identifier> \
+                           --file body.json --confirm
+otx ucpm subject get <identifier>
+otx ucpm subject create --data-subject-id <identifier> --file body.json --confirm
 otx ucpm subject list
 otx ucpm consent-group list
 ```
@@ -168,13 +176,15 @@ otx ucpm consent-group list
 ```bash
 otx dsar request list --status IN_PROGRESS
 otx dsar request get <id>
-otx dsar request create --file body.json --confirm
-otx dsar request cancel <id> --reason "duplicate" --confirm
+otx dsar request create --template <web-form-template-uuid> --file body.json --confirm
+otx dsar request cancel <id> --stage REJECTED --reason "duplicate" --confirm   # default stage: CANCELLED
 otx dsar stage update <id> --stage COMPLETE --confirm
 otx dsar subtask list <id>
-otx dsar subtask complete <id> <subtask-id> --confirm
+otx dsar subtask complete <subtask-id> --confirm
 otx dsar poll <id> --interval 5s --timeout 10m
 ```
+
+`--language` (default `en-us`) chooses the language of the request data.
 
 ### `otx assessment` / `otx tprm` / `otx workflow`
 
@@ -182,19 +192,24 @@ otx dsar poll <id> --interval 5s --timeout 10m
 otx assessment list --stage UNDER_REVIEW
 otx assessment launch --file body.json --confirm
 otx assessment workflow submit <id> --confirm
-otx assessment workflow complete <id> --confirm
-otx assessment result list <id>
+otx assessment workflow complete <id> --result <result-id> --comment "..." --confirm
+otx assessment result list                                       # the result options
+otx assessment link list <record-id> --reference-type INVENTORY  # assessments of a vendor, asset, ...
+otx assessment link add <id> --to <id2>,<id3> --confirm
+otx assessment risk list <id>
 otx assessment risk create <id> --file body.json --confirm
-otx assessment attachment upload <id> --file evidence.pdf --confirm
+otx assessment attachment upload <id> --section <id> --question <id> --file evidence.pdf --confirm
 
-otx tprm vendor list --all
+otx tprm vendor list --rows 0
 otx tprm vendor get <id>
 otx tprm vendor link-child <parent> <child> --confirm
 otx tprm assessment list --vendor <id>
 otx tprm questionnaire send --file body.json --confirm
 otx tprm score get <vendor-id>
 
-otx workflow workflow {list,get,create,export,import}
+otx workflow workflow export <workflow-name>
+otx workflow workflow import --file workflow.json --confirm
+otx workflow workflow {list,get,create}
 otx workflow task {list,create,complete}
 otx workflow approval {list,approve,reject}
 ```
@@ -202,16 +217,18 @@ otx workflow approval {list,approve,reject}
 ### `otx datamap` / `otx discovery` / `otx risk`
 
 ```bash
-otx datamap inventory list --type system
-otx datamap inventory upsert-by-ref <ext-id> --type vendor --file body.json --confirm
-otx datamap link {list,add,remove} --type system <inv-id>
+otx datamap inventory list --type vendors   # or assets, processing-activities, entities
+otx datamap inventory upsert-by-ref --type vendors --file body.json --confirm
+otx datamap link list <inv-id> --type assets    # the assets linked to the item
+otx datamap link add <inv-id> --file links.json --confirm
+otx datamap link remove <inv-id> <inventory-association-id> --confirm
 otx datamap ropa generate --confirm
 otx datamap ropa export
 otx datamap classification {list,create}
-otx datamap schema get --type processingactivity
+otx datamap schema get --type processing-activities
 
 otx discovery scan create --file scan.json --confirm
-otx discovery scan list
+otx discovery scan list --data-source <id>      # default: the jobs of all data sources
 otx discovery poll <job-id> --interval 10s --timeout 60m
 otx discovery classify submit <job-id> --file data.json --confirm
 otx discovery detector {list,create}
@@ -222,15 +239,16 @@ otx risk it-risk {list,get,create,update}
 ### `otx audit` / `otx incident` / `otx policy`
 
 ```bash
-otx audit workpaper {list,get,create}   # list is a POST under the hood: needs --confirm (or --dry-run to preview)
+otx audit workpaper {list,get,create}
 otx audit finding {list,get,create,update}
 otx audit plan {list,get}
 
 otx incident list --stage IN_PROGRESS
 otx incident create --file body.json --confirm
+otx incident update <id> --file body.json --confirm   # needs name, incidentTypeName, orgGroupId
 otx incident workflow-advance <id> --to RESOLVED --confirm
 
-otx policy policy {list,get,create,update}
+otx policy policy {list,get,create,update}      # --compliance-type standards for other documents
 otx policy notice {list,get}
 otx policy template list
 ```
@@ -245,13 +263,16 @@ otx user group add-user <group-id> --user-ids <id1>,<id2> --confirm
 otx user schema list
 
 otx role list
+otx role assign <role-id> --user <user-id> --org <organization-id> --confirm
+otx role revoke <role-id> --user <user-id> --org <organization-id> --confirm
 otx role scope grant <role-id> CONSENTMANAGER_WRITE --confirm
 otx role scope revoke <role-id> AUDIT_READ --confirm
 
 otx credential client {list,create,delete}
 otx credential api-key {list,create,delete}     # legacy; warn-on-use
 
-otx org {list,get,create,delete}
+otx org {list,get,create}
+otx org delete <external-id> --target <external-id> --confirm   # --target receives the objects
 
 otx webhook subscribe --file body.json --confirm
 otx webhook event {list,replay}
@@ -260,9 +281,9 @@ otx webhook event {list,replay}
 ### `otx attach` / `otx export` / `otx auditlog`
 
 ```bash
-otx attach upload --file evidence.pdf --confirm     # max 64MB
+otx attach upload --file evidence.pdf --ref <record-uuid> --type 50 --confirm   # max 64MB; types in --help
 otx attach download <id> --out file.bin
-otx attach subject-zip <data-subject-id>            # downloads .zip (or --data-subject-id <id>)
+otx attach subject-zip <identifier>                 # downloads .zip (or --data-subject-id <identifier>)
 
 otx export bulk create --type CONSENT_RECEIPTS --from 2026-05-01 --to 2026-05-19 \
                        --await --out receipts.csv --confirm
@@ -272,24 +293,39 @@ otx export bulk download <id> --out file.csv
 otx export poll <id> --timeout 30m                  # exit 1 when the job failed, expired or was cancelled
 
 otx auditlog login-history --from 24h
-otx auditlog activity search --user <id> --action modified
+otx auditlog activity search --user <id> --action edit   # changes made to one user
 ```
 
 ### `otx esg` / `otx ethics` / `otx coi`
 
 ```bash
-otx esg metric list --from 2026-Q1 --to 2026-Q2     # ⚠ deprecated June 2025
+otx esg metric list --from 2026-01-01 --to 2026-06-30     # ⚠ deprecated June 2025
 otx esg framework list
 otx esg report generate --file body.json --confirm
 
-otx ethics case {list,get,update}                   # 404 → kind:not_publicly_documented
+otx ethics case {list,get,update}
 otx ethics hotline-config get
 
 otx coi disclosure {submit,list,get}
 otx coi approval {list,approve}
 ```
 
-### `otx config` / `otx auth` (Phase 1 surfaces, unchanged)
+### Undocumented endpoints
+
+The endpoints of these commands are not in the public API reference (checked in
+December 2026). Their `--help` says so, and they can be missing on your tenant:
+
+`webhook *`, `ethics *`, `coi *`, `credential client *`, `credential api-key *`,
+`role scope grant|revoke`, `workflow workflow list|get|create`,
+`workflow task list`, `workflow approval *`, `datamap ropa *`,
+`tprm questionnaire qra-suggest`, `audit workpaper create`, `audit finding *`,
+`policy policy update`, `policy template list`, `discovery scan results`,
+`discovery classify *`, `esg metric get`, `esg framework list`, `esg report *`.
+
+When the tenant has no such route, the error is `kind:not_publicly_documented`
+(exit 6). For the other commands it is `no_endpoint`, or `non_json_response` when
+OneTrust answers with its web page (exit 4): the module is not active on the
+tenant, or OneTrust no longer serves the path. The ID is not the cause.
 
 ## Output
 
@@ -316,7 +352,7 @@ otx coi approval {list,approve}
 | 1 | Generic / network; an awaited job that did not complete |
 | 2 | Auth failed / forbidden scope |
 | 3 | Validation error (400, 409, 422) |
-| 4 | Not found (404) |
+| 4 | Not found (404), or no such API route on the tenant |
 | 5 | Rate limited (429) |
 | 6 | Deprecated endpoint / not publicly documented / write-locked |
 | 7 | Async-job timeout |

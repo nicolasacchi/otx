@@ -2,16 +2,19 @@ package commands
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"time"
 
 	"github.com/nicolasacchi/otx/internal/async"
+	"github.com/nicolasacchi/otx/internal/client"
 	"github.com/spf13/cobra"
+	"github.com/tidwall/gjson"
 )
 
 var discoveryCmd = &cobra.Command{
 	Use:   "discovery",
-	Short: "Data discovery + classification (custom scan jobs against connected data sources)",
+	Short: "Data discovery + classification (scan jobs of the connected data sources)",
 }
 
 // -------- scan --------
@@ -23,13 +26,14 @@ var discScanCmd = &cobra.Command{
 
 var (
 	discScanFile     string
+	discScanSource   string
 	discScanInterval time.Duration
 	discScanTimeout  time.Duration
 )
 
 var discScanCreateCmd = &cobra.Command{
 	Use:   "create",
-	Short: "Create a custom scan job",
+	Short: "Create a scan job for a data source (body: dataSourceId, scanProfileId, ...)",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getWriteClient()
 		if err != nil {
@@ -39,7 +43,7 @@ var discScanCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		resp, err := c.Post(context.Background(), "/api/data-discovery/v1/jobs", body)
+		resp, err := c.Post(context.Background(), scanJobsPath, body)
 		if err != nil {
 			return err
 		}
@@ -49,19 +53,45 @@ var discScanCreateCmd = &cobra.Command{
 
 var discScanListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List scan jobs",
+	Short: "List scan jobs, of one data source or of all",
+	Long: `List scan jobs. OneTrust lists them per data source (GET
+/api/discovery-scan-config/v2/scan-job/datasource/{id}): without --data-source otx
+reads the data sources first, then the jobs of each one.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if discScanSource != "" {
+			return listPages("discovery.scan.list", scanJobsPath+"/datasource/"+url.PathEscape(discScanSource), nil)
+		}
 		c, _, err := getClient()
 		if err != nil {
 			return err
 		}
-		body, err := c.Get(context.Background(), "/api/data-discovery/v1/jobs", nil)
+		ctx, limit := context.Background(), resolvedLimit()
+		sources, _, err := c.PaginatePage(ctx, "/api/discovery-scan-config/v3/system", nil, paginateOpts(0))
 		if err != nil {
 			return err
 		}
-		return printItems("discovery.scan.list", body)
+		jobs, rest := []json.RawMessage{}, client.Rest{}
+		for _, source := range sources {
+			opts := paginateOpts(0)
+			if limit > 0 {
+				// One more than needed tells whether rows are left behind.
+				opts.MaxItems = limit - len(jobs) + 1
+			}
+			rows, _, err := c.PaginatePage(ctx, scanJobsPath+"/datasource/"+url.PathEscape(gjson.GetBytes(source, "id").String()), nil, opts)
+			if err != nil {
+				return err
+			}
+			jobs = append(jobs, rows...)
+			if limit > 0 && len(jobs) > limit {
+				jobs, rest.More = jobs[:limit], true
+				break
+			}
+		}
+		return printList("discovery.scan.list", jobs, rest)
 	},
 }
+
+const scanJobsPath = "/api/discovery-scan-config/v2/scan-job"
 
 var discScanStatusCmd = &cobra.Command{
 	Use:   "status <job-id>",
@@ -72,7 +102,7 @@ var discScanStatusCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		body, err := c.Get(context.Background(), "/api/data-discovery/v1/jobs/"+url.PathEscape(args[0]), nil)
+		body, err := c.Get(context.Background(), scanJobsPath+"/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}
@@ -148,7 +178,7 @@ var discClassifyResultsCmd = &cobra.Command{
 
 var discDetectorCmd = &cobra.Command{
 	Use:   "detector",
-	Short: "Custom classification detectors",
+	Short: "Custom classifiers (formerly detectors)",
 }
 
 var discDetectorListCmd = &cobra.Command{
@@ -159,7 +189,7 @@ var discDetectorListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		body, err := c.Get(context.Background(), "/api/data-discovery/v1/detectors", nil)
+		body, err := c.Get(context.Background(), "/api/label-manager/v2/custom-classifiers", nil)
 		if err != nil {
 			return err
 		}
@@ -181,7 +211,7 @@ var discDetectorCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		resp, err := c.Post(context.Background(), "/api/data-discovery/v1/detectors", body)
+		resp, err := c.Post(context.Background(), "/api/label-manager/v2/custom-classifiers", body)
 		if err != nil {
 			return err
 		}
@@ -203,8 +233,12 @@ code is 0 only when the job completed; it is 1 for a failed or cancelled job.`,
 			return err
 		}
 		body, err := async.Wait(context.Background(), c,
-			"/api/data-discovery/v1/jobs/"+url.PathEscape(args[0]),
-			async.Options{Interval: discScanInterval, Timeout: discScanTimeout})
+			scanJobsPath+"/"+url.PathEscape(args[0]),
+			async.Options{
+				Interval:       discScanInterval,
+				Timeout:        discScanTimeout,
+				TerminalStates: []string{"COMPLETED", "FAILED", "ABORTED", "STOPPED_AS_LOAD_ABORTED", "CANCELLED", "CANCELED", "ERROR", "EXPIRED"},
+			})
 		if err != nil {
 			return printFailedJob(body, err)
 		}
@@ -214,6 +248,7 @@ code is 0 only when the job completed; it is 1 for a failed or cancelled job.`,
 
 func init() {
 	discScanCreateCmd.Flags().StringVar(&discScanFile, "file", "", "Path to JSON scan-job body")
+	discScanListCmd.Flags().StringVar(&discScanSource, "data-source", "", "Only the jobs of this data source id (default: all data sources)")
 	discClassifySubmitCmd.Flags().StringVar(&discClassifyFile, "file", "", "Path to JSON classify-data body")
 	discDetectorCreateCmd.Flags().StringVar(&discDetectorFile, "file", "", "Path to JSON detector body")
 	discPollCmd.Flags().DurationVar(&discScanInterval, "interval", 10*time.Second, "Poll cadence")

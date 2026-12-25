@@ -4,23 +4,12 @@ import (
 	"context"
 	"net/url"
 
-	"github.com/nicolasacchi/otx/internal/client"
 	"github.com/spf13/cobra"
 )
 
 var ethicsCmd = &cobra.Command{
 	Use:   "ethics",
 	Short: "Ethics hotline / case management (limited public API — primarily UI-driven)",
-}
-
-// notPubliclyDocumented returns the standard envelope for an endpoint that
-// exists in OneTrust's product but lacks a publicly documented REST surface.
-func notPubliclyDocumented(verb string) *client.APIError {
-	return &client.APIError{
-		Kind:   "not_publicly_documented",
-		Detail: verb + ": OneTrust has not published a REST endpoint for this operation",
-		Hint:   "this product surface is primarily managed via the OneTrust UI; contact OneTrust support if you have access to private API docs",
-	}
 }
 
 // -------- case --------
@@ -40,10 +29,6 @@ var ethicsCaseListCmd = &cobra.Command{
 		}
 		body, err := c.Get(context.Background(), "/api/case-management/v1/cases", nil)
 		if err != nil {
-			// If the endpoint isn't exposed publicly, return the standard envelope.
-			if apiErr, ok := err.(*client.APIError); ok && apiErr.Status == 404 {
-				return notPubliclyDocumented("ethics case list")
-			}
 			return err
 		}
 		return printItems("ethics.case.list", body)
@@ -61,9 +46,6 @@ var ethicsCaseGetCmd = &cobra.Command{
 		}
 		body, err := c.Get(context.Background(), "/api/case-management/v1/cases/"+url.PathEscape(args[0]), nil)
 		if err != nil {
-			if apiErr, ok := err.(*client.APIError); ok && apiErr.Status == 404 {
-				return notPubliclyDocumented("ethics case get")
-			}
 			return err
 		}
 		return printJSONValue(body)
@@ -87,9 +69,6 @@ var ethicsCaseUpdateCmd = &cobra.Command{
 		}
 		resp, err := c.Patch(context.Background(), "/api/case-management/v1/cases/"+url.PathEscape(args[0]), body)
 		if err != nil {
-			if apiErr, ok := err.(*client.APIError); ok && apiErr.Status == 404 {
-				return notPubliclyDocumented("ethics case update")
-			}
 			return err
 		}
 		return printJSONValue(resp)
@@ -113,9 +92,6 @@ var ethicsHotlineGetCmd = &cobra.Command{
 		}
 		body, err := c.Get(context.Background(), "/api/case-management/v1/hotline/config", nil)
 		if err != nil {
-			if apiErr, ok := err.(*client.APIError); ok && apiErr.Status == 404 {
-				return notPubliclyDocumented("ethics hotline-config get")
-			}
 			return err
 		}
 		return printJSONValue(body)

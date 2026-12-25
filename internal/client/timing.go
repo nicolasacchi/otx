@@ -70,19 +70,51 @@ func printTiming(req *http.Request, result string, start time.Time) {
 // "+" and separators. A long numeric id looks the same and is masked too.
 var phoneLike = regexp.MustCompile(`^\+?[0-9(][0-9 ().-]{6,}[0-9]$`)
 
+// subjectRoutes are the fixed words that follow "datasubjects" in the paths
+// that take the identifier in a header.
+var subjectRoutes = map[string]bool{
+	"details": true, "ds-profiles": true, "dataelements": true, "preferences": true,
+}
+
 // maskedPath returns the path of u without personal data, which redact.URL
-// masks only in the query. The segment after "datasubjects" is always masked: a
-// data subject identifier can have any form.
+// masks only in the query. The segment after "datasubjects" is masked unless it
+// is part of the route: a data subject identifier can have any form.
 func maskedPath(u *url.URL) string {
 	segments := strings.Split(u.EscapedPath(), "/")
+	for _, i := range personalIndexes(segments) {
+		segments[i] = redact.Marker
+	}
+	return strings.Join(segments, "/")
+}
+
+// personalIndexes returns the positions of the escaped path segments that hold
+// personal data.
+func personalIndexes(segments []string) (found []int) {
 	for i, s := range segments {
 		text, err := url.PathUnescape(s)
 		if err != nil || strings.Contains(text, "@") || phoneLike.MatchString(text) ||
-			i > 0 && segments[i-1] == "datasubjects" {
-			segments[i] = redact.Marker
+			i > 0 && segments[i-1] == "datasubjects" && !subjectRoutes[s] {
+			found = append(found, i)
 		}
 	}
-	return strings.Join(segments, "/")
+	return found
+}
+
+// personalSegments returns the path segments of raw that maskedPath hides, both
+// decoded and as they are in the URL.
+func personalSegments(raw string) (values []string) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil
+	}
+	segments := strings.Split(u.EscapedPath(), "/")
+	for _, i := range personalIndexes(segments) {
+		values = append(values, segments[i])
+		if text, err := url.PathUnescape(segments[i]); err == nil {
+			values = append(values, text)
+		}
+	}
+	return values
 }
 
 // maskedURL returns raw without personal data in the path or in the query.

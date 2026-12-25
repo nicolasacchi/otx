@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/url"
 
-	"github.com/nicolasacchi/otx/internal/client"
 	"github.com/spf13/cobra"
 )
 
@@ -38,9 +37,6 @@ var coiDisclosureSubmitCmd = &cobra.Command{
 		}
 		resp, err := c.Post(context.Background(), "/api/disclosure/v1/disclosures", body)
 		if err != nil {
-			if apiErr, ok := err.(*client.APIError); ok && apiErr.Status == 404 {
-				return notPubliclyDocumented("coi disclosure submit")
-			}
 			return err
 		}
 		return printJSONValue(resp)
@@ -57,9 +53,6 @@ var coiDisclosureListCmd = &cobra.Command{
 		}
 		body, err := c.Get(context.Background(), "/api/disclosure/v1/disclosures", nil)
 		if err != nil {
-			if apiErr, ok := err.(*client.APIError); ok && apiErr.Status == 404 {
-				return notPubliclyDocumented("coi disclosure list")
-			}
 			return err
 		}
 		return printItems("coi.disclosure.list", body)
@@ -77,9 +70,6 @@ var coiDisclosureGetCmd = &cobra.Command{
 		}
 		body, err := c.Get(context.Background(), "/api/disclosure/v1/disclosures/"+url.PathEscape(args[0]), nil)
 		if err != nil {
-			if apiErr, ok := err.(*client.APIError); ok && apiErr.Status == 404 {
-				return notPubliclyDocumented("coi disclosure get")
-			}
 			return err
 		}
 		return printJSONValue(body)
@@ -103,9 +93,6 @@ var coiApprovalListCmd = &cobra.Command{
 		}
 		body, err := c.Get(context.Background(), "/api/disclosure/v1/approvals", nil)
 		if err != nil {
-			if apiErr, ok := err.(*client.APIError); ok && apiErr.Status == 404 {
-				return notPubliclyDocumented("coi approval list")
-			}
 			return err
 		}
 		return printJSONValue(body)
@@ -124,9 +111,6 @@ var coiApprovalApproveCmd = &cobra.Command{
 		resp, err := c.Post(context.Background(),
 			"/api/disclosure/v1/approvals/"+url.PathEscape(args[0])+"/approve", nil)
 		if err != nil {
-			if apiErr, ok := err.(*client.APIError); ok && apiErr.Status == 404 {
-				return notPubliclyDocumented("coi approval approve")
-			}
 			return err
 		}
 		return printJSONValue(resp)

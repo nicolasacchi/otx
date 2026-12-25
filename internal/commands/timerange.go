@@ -1,10 +1,13 @@
 package commands
 
 import (
+	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/nicolasacchi/otx/internal/timeparse"
 	"github.com/spf13/cobra"
+	"github.com/tidwall/gjson"
 )
 
 // addTimeRangeFlags adds --from and --to. Only the commands that send them have
@@ -44,4 +47,16 @@ func apiTime(t time.Time) string {
 		return ""
 	}
 	return t.UTC().Format("2006-01-02T15:04:05Z")
+}
+
+// rowTime reads a time of an API row. OneTrust writes some without a time zone:
+// they are UTC.
+func rowTime(row json.RawMessage, field string) (time.Time, error) {
+	s := gjson.GetBytes(row, field).String()
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("the API gave a row without a readable %s (%q), so the time range cannot be applied", field, s)
 }

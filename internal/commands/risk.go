@@ -26,18 +26,9 @@ var (
 
 var itRiskListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List IT risks",
+	Short: "List IT risks, newest first (POST /api/risk/v2/risks/pages)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getClient()
-		if err != nil {
-			return err
-		}
-		limit := resolvedLimit()
-		items, rest, err := c.PaginatePage(context.Background(), "/api/risk/v2/risks", nil, clientPageOpts{Size: 50, MaxItems: limit})
-		if err != nil {
-			return err
-		}
-		return printList("risk.list", items, rest)
+		return queryPages("risk.list", "/api/risk/v2/risks/pages", map[string]any{})
 	},
 }
 

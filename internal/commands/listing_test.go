@@ -17,9 +17,15 @@ import (
 // and the command error.
 func runServer(t *testing.T, h http.HandlerFunc, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
+	return runServerAs(t, "test-key", h, args...)
+}
+
+// runServerAs is runServer with another API key; "" makes otx ask for a token.
+func runServerAs(t *testing.T, apiKey string, h http.HandlerFunc, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
 	srv := httptest.NewServer(h)
 	defer srv.Close()
-	t.Setenv("OTX_API_KEY", "test-key")
+	t.Setenv("OTX_API_KEY", apiKey)
 	dir := t.TempDir()
 	oldOut, oldErr := os.Stdout, os.Stderr
 	os.Stdout, _ = os.Create(filepath.Join(dir, "out"))
@@ -148,7 +154,7 @@ func TestListPagingEnvelopes(t *testing.T) {
 		{"meta.page, vendors", envelopeServer(120, 50, metaPage), "tprm vendor list", 50, "showing 50 of 120 rows"},
 		{"meta.page, smaller server page", envelopeServer(120, 20, metaPage), inventory + " --rows 0", 120, ""},
 		{"page object, smaller server page", envelopeServer(120, 20, nestedPage), "risk it-risk list --rows 0", 120, ""},
-		{"meta.page, one request", envelopeServer(120, 20, metaPage), "consent purpose list", 20, "showing 20 of 120 rows; this command reads only the first page"},
+		{"meta.page, one request", envelopeServer(120, 20, metaPage), "webhook list", 20, "showing 20 of 120 rows; this command reads only the first page"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stdout, stderr, err := runServer(t, tc.h, strings.Fields(tc.args)...)
@@ -173,7 +179,7 @@ func TestSliceListReportsOtherPages(t *testing.T) {
 	} {
 		stdout, stderr, err := runServer(t, func(w http.ResponseWriter, _ *http.Request) {
 			writeRows(w, `"number":0,"size":20,"last":`+last, "content", 0, 20)
-		}, "auditlog", "activity", "search")
+		}, "webhook", "list")
 		if err != nil || rowCount(t, stdout) != 20 || stderr != note {
 			t.Errorf("last=%s: rows = %d, stderr = %q, err = %v; want note %q", last, rowCount(t, stdout), stderr, err, note)
 		}
@@ -191,7 +197,7 @@ func TestListStopsWhenPageIsIgnored(t *testing.T) {
 }
 
 func TestSinglePageListReportsOtherPages(t *testing.T) {
-	stdout, stderr, err := runServer(t, pageServer(45, 20), "consent", "purpose", "list")
+	stdout, stderr, err := runServer(t, pageServer(45, 20), "webhook", "list")
 	if err != nil || rowCount(t, stdout) != 20 || !strings.Contains(stderr, "showing 20 of 45 rows") {
 		t.Errorf("stdout = %d rows, stderr = %q, err = %v", rowCount(t, stdout), stderr, err)
 	}

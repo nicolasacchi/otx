@@ -98,8 +98,13 @@ var userUpdateCmd = &cobra.Command{
 
 var userDeleteCmd = &cobra.Command{
 	Use:   "delete <user-id>",
-	Short: "Delete a user",
-	Args:  cobra.ExactArgs(1),
+	Short: "Delete a user (OneTrust says that this is not available at this time)",
+	Long: `Delete a user (DELETE /api/scim/v2/Users/{id}).
+
+The OneTrust reference says of this endpoint: "The Delete User feature is not
+available at this time". To deactivate a user instead, set active to false with
+'otx user update'.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getWriteClient()
 		if err != nil {
@@ -167,17 +172,7 @@ var userGroupAddCmd = &cobra.Command{
 			return validationErr("--user-ids is required")
 		}
 		ids := splitCSV(groupAddUserIDs)
-		// SCIM PATCH op
-		body := map[string]any{
-			"schemas": []string{"urn:ietf:params:scim:api:messages:2.0:PatchOp"},
-			"Operations": []map[string]any{
-				{
-					"op":    "add",
-					"path":  "members",
-					"value": idsToMembers(ids),
-				},
-			},
-		}
+		body := memberPatch("add", ids)
 		resp, err := c.Patch(context.Background(), "/api/scim/v2/Groups/"+url.PathEscape(args[0]), body)
 		if err != nil {
 			return err
@@ -199,16 +194,7 @@ var userGroupRemoveCmd = &cobra.Command{
 			return validationErr("--user-ids is required")
 		}
 		ids := splitCSV(groupAddUserIDs)
-		body := map[string]any{
-			"schemas": []string{"urn:ietf:params:scim:api:messages:2.0:PatchOp"},
-			"Operations": []map[string]any{
-				{
-					"op":    "remove",
-					"path":  "members",
-					"value": idsToMembers(ids),
-				},
-			},
-		}
+		body := memberPatch("remove", ids)
 		resp, err := c.Patch(context.Background(), "/api/scim/v2/Groups/"+url.PathEscape(args[0]), body)
 		if err != nil {
 			return err
@@ -221,7 +207,7 @@ var userGroupRemoveCmd = &cobra.Command{
 
 var userSchemaCmd = &cobra.Command{
 	Use:   "schema",
-	Short: "SCIM schema discovery (/api/scim/v2/Schemas, /ResourceTypes)",
+	Short: "SCIM schema discovery (/api/scim/v3/Schemas, /ResourceTypes)",
 }
 
 var userSchemaListCmd = &cobra.Command{
@@ -232,7 +218,7 @@ var userSchemaListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		body, err := c.Get(context.Background(), "/api/scim/v2/Schemas", nil)
+		body, err := c.Get(context.Background(), "/api/scim/v3/Schemas", nil)
 		if err != nil {
 			return err
 		}
@@ -241,15 +227,17 @@ var userSchemaListCmd = &cobra.Command{
 }
 
 var userSchemaGetCmd = &cobra.Command{
-	Use:   "get <schema-name>",
-	Short: "Get a specific schema",
-	Args:  cobra.ExactArgs(1),
+	Use:   "get <schema-urn>",
+	Short: "Get a specific schema by its full URN (see 'user schema list')",
+	Example: `  otx user schema get urn:ietf:params:scim:schemas:core:2.0:User
+  otx user schema get urn:ietf:params:scim:schemas:core:2.0:Group`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, _, err := getClient()
 		if err != nil {
 			return err
 		}
-		body, err := c.Get(context.Background(), "/api/scim/v2/Schemas/"+url.PathEscape(args[0]), nil)
+		body, err := c.Get(context.Background(), "/api/scim/v3/Schemas/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}
@@ -265,7 +253,7 @@ var userResourceTypesCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		body, err := c.Get(context.Background(), "/api/scim/v2/ResourceTypes", nil)
+		body, err := c.Get(context.Background(), "/api/scim/v3/ResourceTypes", nil)
 		if err != nil {
 			return err
 		}
@@ -287,13 +275,18 @@ func init() {
 	rootCmd.AddCommand(userCmd)
 }
 
-// idsToMembers converts a list of user IDs to the SCIM members value shape.
-func idsToMembers(ids []string) []map[string]any {
-	out := make([]map[string]any, len(ids))
+// memberPatch builds the body that adds users to a group or removes them, as
+// OneTrust documents it. It differs from the SCIM standard: the schema is the
+// one of a group, and the users are in "members" instead of "value".
+func memberPatch(op string, ids []string) map[string]any {
+	members := make([]map[string]any, len(ids))
 	for i, id := range ids {
-		out[i] = map[string]any{"value": id}
+		members[i] = map[string]any{"value": id, "type": "User"}
 	}
-	return out
+	return map[string]any{
+		"schemas":    []string{"urn:ietf:params:scim:schemas:core:2.0:Group"},
+		"Operations": []map[string]any{{"op": op, "path": "members", "members": members}},
+	}
 }
 
 func splitCSV(s string) []string {

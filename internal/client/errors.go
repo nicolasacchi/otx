@@ -2,9 +2,11 @@ package client
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/nicolasacchi/clicore/cierrors"
+	"github.com/nicolasacchi/clicore/redact"
 )
 
 // APIError represents a structured error from the OneTrust API or from otx
@@ -60,7 +62,7 @@ func (e *APIError) ExitCode() int {
 		return 2
 	case "validation":
 		return 3
-	case "not_found", "non_json_response":
+	case "not_found", "no_endpoint", "non_json_response":
 		return 4
 	case "rate_limited":
 		return 5
@@ -70,6 +72,33 @@ func (e *APIError) ExitCode() int {
 	// fallback (401/403→2, 400/409/422→3, 404→4, 429→5, else 1) — delegates to the single
 	// fleet source of truth.
 	return cierrors.ExitCodeFor(e.Status, e.Kind)
+}
+
+// NoRoute reports whether the tenant has no such API route, whatever the ID.
+func (e *APIError) NoRoute() bool {
+	return e.Kind == "no_endpoint" || e.Kind == "non_json_response"
+}
+
+// noRouteError is the error for a path that the tenant does not serve. OneTrust
+// says so in two ways: a 404 that names no endpoint (kind no_endpoint), or 200
+// with its web page (kind non_json_response).
+func noRouteError(status int, kind, method, rawURL, answer string) *APIError {
+	path := redact.Marker
+	if u, err := url.Parse(rawURL); err == nil {
+		path = maskedPath(u)
+	}
+	return &APIError{
+		Status: status,
+		Kind:   kind,
+		Detail: fmt.Sprintf("this tenant has no API route %s %s (OneTrust answered %s)", method, path, answer),
+		Hint:   "the ID and the credentials are not the cause: either the module is not active on this tenant, or OneTrust does not serve this path",
+	}
+}
+
+// isNoRouteBody tells the 404 of a missing route from the 404 of a missing record.
+func isNoRouteBody(body []byte) bool {
+	s := strings.ToLower(string(body))
+	return strings.Contains(s, "no endpoint") || strings.Contains(s, "no static resource") || isNonJSONBody("", body)
 }
 
 // hintForCode returns a specific hint for known OneTrust error codes, or "".

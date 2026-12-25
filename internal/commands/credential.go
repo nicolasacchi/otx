@@ -142,22 +142,18 @@ var credAPIKeyDeleteCmd = &cobra.Command{
 
 var credScopeCmd = &cobra.Command{
 	Use:   "scope",
-	Short: "List OAuth scopes available on this tenant (alias for 'otx auth scopes list')",
+	Short: "OAuth scopes granted to the active credentials (alias for 'otx auth scopes list')",
 }
 
 var credScopeListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List scopes",
+	Short: "List the granted scopes",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, _, err := getClient()
 		if err != nil {
 			return err
 		}
-		body, err := c.Get(context.Background(), "/api/access/v1/oauth/scopes", nil)
-		if err != nil {
-			return err
-		}
-		return printItems("auth.scopes.list", body)
+		return printScopes(c)
 	},
 }
 

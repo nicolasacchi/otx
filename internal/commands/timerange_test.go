@@ -48,25 +48,44 @@ func TestLoginHistorySendsDocumentedTimes(t *testing.T) {
 	}
 }
 
-func TestActivitySearchSendsAbsoluteTimes(t *testing.T) {
-	var body []byte
-	_, _, err := runServer(t, func(w http.ResponseWriter, r *http.Request) {
-		body, _ = io.ReadAll(r.Body)
-		writeRows(w, `"totalElements":1`, "content", 0, 1)
-	}, "auditlog", "activity", "search", "--from", "24h", "--to", "1h")
-	if err != nil {
-		t.Fatal(err)
+// The API has no filter: otx applies the action and the time range.
+func TestActivitySearchFiltersTheRows(t *testing.T) {
+	at := func(ago time.Duration) string {
+		return time.Now().Add(-ago).UTC().Format("2006-01-02T15:04:05.999999Z")
 	}
-	if !near(gjson.GetBytes(body, "from").String(), time.Now().Add(-24*time.Hour)) ||
-		!near(gjson.GetBytes(body, "to").String(), time.Now().Add(-time.Hour)) {
-		t.Errorf("body = %s", body)
+	h := func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/audit/v1/users/u1/activities" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"content":[{"event":"User Edit","date":%q},{"event":"Role Added","date":%q},{"event":"User Edit","date":%q}],"totalElements":3,"totalPages":1}`,
+			at(2*time.Hour), at(3*time.Hour), at(48*time.Hour))
+	}
+	for args, want := range map[string]int{
+		"":                                      3,
+		"--action edit":                         2,
+		"--from 24h --to 1h":                    2,
+		"--from 24h --action edit":              1,
+		"--from 24h --to 150m --action 'added'": 0,
+	} {
+		stdout, _, err := runServer(t, h, append([]string{"auditlog", "activity", "search", "--user", "u1"}, strings.Fields(args)...)...)
+		if err != nil || rowCount(t, stdout) != want {
+			t.Errorf("%q: %d rows, want %d; err = %v", args, rowCount(t, stdout), want, err)
+		}
+	}
+	_, _, err := runServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"content":[{"event":"User Edit"}],"totalElements":1,"totalPages":1}`)
+	}, "auditlog", "activity", "search", "--user", "u1", "--from", "24h")
+	if err == nil {
+		t.Error("a row without a date passed the time filter in silence")
 	}
 }
 
 func TestInvalidTimeRangeSendsNothing(t *testing.T) {
 	for _, args := range []string{
 		"auditlog login-history --from yesterday",
-		"auditlog activity search --to soon",
+		"auditlog activity search --user u1 --to soon",
+		"auditlog activity search --action edit",
 		"consent receipt list --from 1h --to 2h",
 		"consent receipt list --from 1h --data-subject-id s1",
 		"consent receipt list --query x",
@@ -196,14 +215,34 @@ func TestReceiptListBySubjectAndOldRange(t *testing.T) {
 
 func TestOverviewWindow(t *testing.T) {
 	api := newReceiptAPI(200)
-	var incidentsFrom string
 	h := func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case receiptsPath:
 			api.ServeHTTP(w, r)
 			return
-		case "/api/incident/v2/incidents":
-			incidentsFrom = r.URL.Query().Get("from")
+		case "/api/incident/v1/incidents/search": // newest first, one every 10 hours
+			if r.Method != http.MethodPost || r.URL.Query().Get("sort") != "createdDate,desc" {
+				t.Errorf("incidents: %s %s", r.Method, r.URL)
+			}
+			rows := []string{}
+			for i := range 50 {
+				rows = append(rows, fmt.Sprintf(`{"createdDate":%q}`, time.Now().Add(-time.Duration(i)*10*time.Hour).UTC().Format(time.RFC3339)))
+			}
+			_, _ = io.WriteString(w, "["+strings.Join(rows, ",")+"]")
+			return
+		case "/api/datasubject/v2/requestqueues/en-us":
+			if r.URL.Query().Get("page") == "0" {
+				_, _ = io.WriteString(w, `[{"requestQueueRefId":"a"},{"requestQueueRefId":"b"}]`)
+			} else {
+				_, _ = io.WriteString(w, `[]`)
+			}
+			return
+		case "/api/assessment/v2/assessments":
+			writeRows(w, `"page":{"totalElements":7,"totalPages":7}`, "content", 0, 1)
+			return
+		case "/api/inventory/v2/inventories/vendors":
+			writeRows(w, `"meta":{"page":{"totalElements":9,"totalPages":9}}`, "data", 0, 1)
+			return
 		}
 		writeRows(w, `"totalElements":0`, "content", 0, 0)
 	}
@@ -214,8 +253,10 @@ func TestOverviewWindow(t *testing.T) {
 	if n := gjson.Get(stdout, "consent_receipts.total").Int(); n != 48 || len(api.bad) > 0 {
 		t.Errorf("total = %d, want 48; bad requests %v", n, api.bad)
 	}
-	if !near(incidentsFrom, time.Now().Add(-48*time.Hour)) {
-		t.Errorf("incidents from = %q", incidentsFrom)
+	for path, want := range map[string]int64{"incidents_recent.count": 5, "dsar_open.count": 2, "assessment_under_review.count": 7, "vendors.total": 9} {
+		if got := gjson.Get(stdout, path); !got.Exists() || got.Int() != want {
+			t.Errorf("%s = %s, want %d", path, got, want)
+		}
 	}
 	api.hours = 1500
 	stdout, _, err = runServer(t, h, "overview", "--window", "80d")

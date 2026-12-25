@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strconv"
 
@@ -48,7 +49,8 @@ func restAtEnd(shown, total int) Rest {
 //
 // PaginatePage normalizes these shapes into a flat []json.RawMessage by walking
 // pages until the last one or until maxItems is hit. The last page is known from
-// totalPages, else from the total number of rows, else from a short page.
+// totalPages, else from the total number of rows, else from "last", else it is
+// the page before an empty one.
 type PageOptions struct {
 	StartPage int    // default 0
 	Size      int    // page size; default 50
@@ -56,11 +58,30 @@ type PageOptions struct {
 	Param     string // override page param name (default "page")
 	SizeParam string // override size param name (default "size")
 	ItemsKey  string // override JSON key used to find the items array; if empty, "content" → "data" → "Resources" are tried
+
+	// Keep, when set, filters the rows: for a filter that the API does not have.
+	Keep func(row json.RawMessage) bool
+	// Until, when set, ends a sorted listing at the first row for which it is true.
+	Until func(row json.RawMessage) bool
 }
 
 // PaginatePage walks page-based pagination on a GET endpoint. extraParams are
 // merged into each page request. Rest says whether rows were left behind.
 func (c *Client) PaginatePage(ctx context.Context, path string, extraParams url.Values, opts PageOptions) ([]json.RawMessage, Rest, error) {
+	return paginate(extraParams, opts, func(params url.Values) (json.RawMessage, error) {
+		return c.Get(ctx, path, params)
+	})
+}
+
+// PaginateQuery is PaginatePage for a list that OneTrust serves as a read-only
+// POST: the paging is in the query, the filters are in body.
+func (c *Client) PaginateQuery(ctx context.Context, path string, extraParams url.Values, body any, opts PageOptions) ([]json.RawMessage, Rest, error) {
+	return paginate(extraParams, opts, func(params url.Values) (json.RawMessage, error) {
+		return c.doJSON(ctx, http.MethodPost, c.buildURL(path, params), body, true)
+	})
+}
+
+func paginate(extraParams url.Values, opts PageOptions, fetch func(url.Values) (json.RawMessage, error)) ([]json.RawMessage, Rest, error) {
 	if opts.Size <= 0 {
 		opts.Size = 50
 	}
@@ -72,7 +93,7 @@ func (c *Client) PaginatePage(ctx context.Context, path string, extraParams url.
 	}
 
 	out := make([]json.RawMessage, 0, opts.Size)
-	page := opts.StartPage
+	page, read := opts.StartPage, 0
 	var firstRow json.RawMessage // of the previous page
 
 	for {
@@ -83,39 +104,59 @@ func (c *Client) PaginatePage(ctx context.Context, path string, extraParams url.
 		params.Set(opts.Param, strconv.Itoa(page))
 		params.Set(opts.SizeParam, strconv.Itoa(opts.Size))
 
-		body, err := c.Get(ctx, path, params)
+		body, err := fetch(params)
 		if err != nil {
 			return out, Rest{}, err
 		}
 
 		items := extractItems(body, opts.ItemsKey)
 		totalPages, total := pagingNumber(body, "totalPages"), TotalRows(body)
+		shownTotal := total
+		if opts.Keep != nil {
+			shownTotal = 0 // the total counts the rows that Keep drops too
+		}
 		// An endpoint without paging answers every request with the same rows.
 		if len(items) > 0 {
 			if bytes.Equal(items[0], firstRow) {
-				return out, restAtEnd(len(out), total), nil
+				return out, restAtEnd(len(out), shownTotal), nil
 			}
 			firstRow = items[0]
 		}
+		read += len(items)
+		// known is false for a bare array, which says nothing about other pages.
+		// The server may cap the page size, so there a short page is not the end:
+		// only the next page tells.
+		last, known := gjson.GetBytes(body, "last"), true
 		var lastPage bool
 		switch {
 		case len(items) == 0:
 			lastPage = true
 		case totalPages > 0:
 			lastPage = page+1 >= totalPages
-		case total > 0: // the server may cap the page size, so a short page is not the end
-			lastPage = len(out)+len(items) >= total
+		case total > 0: // here too a short page is not the end
+			lastPage = read >= total
+		case last.IsBool():
+			lastPage = last.Bool()
 		default:
-			lastPage = len(items) < opts.Size
+			known = false
 		}
 		for i, it := range items {
+			if opts.Until != nil && opts.Until(it) {
+				return out, Rest{}, nil
+			}
+			if opts.Keep != nil && !opts.Keep(it) {
+				continue
+			}
+			if opts.MaxItems > 0 && len(out) == opts.MaxItems {
+				return out, restAtLimit(len(out), shownTotal, true), nil
+			}
 			out = append(out, it)
-			if opts.MaxItems > 0 && len(out) >= opts.MaxItems {
-				return out, restAtLimit(len(out), total, i+1 < len(items) || !lastPage), nil
+			if opts.MaxItems > 0 && len(out) == opts.MaxItems && known && opts.Keep == nil {
+				return out, restAtLimit(len(out), shownTotal, i+1 < len(items) || !lastPage), nil
 			}
 		}
 		if lastPage {
-			return out, restAtEnd(len(out), total), nil
+			return out, restAtEnd(len(out), shownTotal), nil
 		}
 		page++
 	}

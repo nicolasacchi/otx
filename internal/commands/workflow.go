@@ -2,9 +2,12 @@ package commands
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 
+	"github.com/nicolasacchi/otx/internal/client"
 	"github.com/spf13/cobra"
+	"github.com/tidwall/gjson"
 )
 
 var workflowCmd = &cobra.Command{
@@ -76,37 +79,36 @@ var wfDefCreateCmd = &cobra.Command{
 }
 
 var wfDefExportCmd = &cobra.Command{
-	Use:   "export <workflow-id>",
-	Short: "Export a workflow definition as JSON",
+	Use:   "export <workflow-name>",
+	Short: "Export an integration workflow, by name, as JSON",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, _, err := getClient()
-		if err != nil {
-			return err
-		}
-		body, err := c.Query(context.Background(), "/api/workflow/v1/workflows/"+url.PathEscape(args[0])+"/export", map[string]any{})
-		if err != nil {
-			return err
-		}
-		return printJSONValue(body)
+		return getDetails("/api/integrationmanager/v2/workflows/export", paramsWith("workflowName", args[0]))
 	},
 }
 
-var wfImportFile string
+var wfImportFile, wfImportName string
 
 var wfDefImportCmd = &cobra.Command{
 	Use:   "import",
-	Short: "Import a workflow definition from a JSON file",
+	Short: "Import an integration workflow from a JSON file",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
-		body, err := readJSONFile(wfImportFile)
+		if wfImportFile == "" {
+			return validationErr("--file is required (path or '-' for stdin)")
+		}
+		body, contentType, err := buildMultipart(wfImportFile, nil)
 		if err != nil {
 			return err
 		}
-		resp, err := c.Post(context.Background(), "/api/workflow/v1/workflows/import", body)
+		path := "/api/integrationmanager/v2/workflows/import"
+		if wfImportName != "" {
+			path += "?" + paramsWith("name", wfImportName).Encode()
+		}
+		resp, err := c.Raw(context.Background(), http.MethodPost, path, contentType, body)
 		if err != nil {
 			return err
 		}
@@ -146,7 +148,7 @@ var wfTaskListCmd = &cobra.Command{
 
 var wfTaskCreateCmd = &cobra.Command{
 	Use:   "create",
-	Short: "Create a task",
+	Short: "Create a task of an issue (body: parentEntityId, taskName, orgGroupId, taskTypeNameKey, ...)",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getWriteClient()
 		if err != nil {
@@ -156,7 +158,7 @@ var wfTaskCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		resp, err := c.Post(context.Background(), "/api/workflow/v1/tasks", body)
+		resp, err := c.Post(context.Background(), "/api/task-management/v1/tasks", body)
 		if err != nil {
 			return err
 		}
@@ -166,16 +168,43 @@ var wfTaskCreateCmd = &cobra.Command{
 
 var wfTaskCompleteCmd = &cobra.Command{
 	Use:   "complete <task-id>",
-	Short: "Mark a task complete",
-	Args:  cobra.ExactArgs(1),
+	Short: "Close a task of an issue",
+	Long: `Close a task of an issue (PUT /api/task-management/v1/tasks/{id}). OneTrust
+replaces the task and serves only the tasks of issues, so otx reads the task
+first and sends its fields back with the status Closed.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getWriteClient()
 		if err != nil {
 			return err
 		}
-		resp, err := c.Patch(context.Background(),
-			"/api/workflow/v1/tasks/"+url.PathEscape(args[0]),
-			map[string]any{"status": "COMPLETED"})
+		path, params := "/api/task-management/v1/tasks/"+url.PathEscape(args[0]), paramsWith("taskTypeNameKey", "Issue")
+		task, err := c.Get(context.Background(), path, params)
+		if err != nil {
+			return err
+		}
+		body := map[string]any{"status": "Closed"}
+		for _, field := range []string{"taskName", "description", "assigneeId", "deadline", "priority", "isRequired", "sourceType", "sourceId"} {
+			if v := gjson.GetBytes(task, field); v.Exists() && v.Type != gjson.Null {
+				body[field] = v.Value()
+			}
+		}
+		if body["taskName"] == nil {
+			return &client.APIError{Kind: "unexpected_response", Detail: "the task has no taskName, which OneTrust needs to close it; nothing was changed"}
+		}
+		collaborators := []map[string]any{}
+		for _, who := range gjson.GetBytes(task, "taskAssignmentInformations").Array() {
+			if who.Get("isCollaborator").Bool() {
+				collaborators = append(collaborators, map[string]any{
+					"collaboratorId": who.Get("assigneeId").String(),
+					"type":           who.Get("type").String(),
+				})
+			}
+		}
+		if len(collaborators) > 0 {
+			body["collaborators"] = collaborators
+		}
+		resp, err := c.Put(context.Background(), path+"?"+params.Encode(), body)
 		if err != nil {
 			return err
 		}
@@ -245,6 +274,7 @@ var wfApprovalRejectCmd = &cobra.Command{
 func init() {
 	wfDefCreateCmd.Flags().StringVar(&wfCreateFile, "file", "", "Path to JSON body (or '-')")
 	wfDefImportCmd.Flags().StringVar(&wfImportFile, "file", "", "Path to JSON definition (or '-')")
+	wfDefImportCmd.Flags().StringVar(&wfImportName, "name", "", "Name of the imported workflow (default: the one in the file)")
 	wfTaskCreateCmd.Flags().StringVar(&taskCreateFile, "file", "", "Path to JSON body (or '-')")
 	wfTaskListCmd.Flags().StringVar(&taskAssignee, "assignee", "", "Filter by assignee ID")
 

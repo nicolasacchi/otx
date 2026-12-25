@@ -3,12 +3,13 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 	"time"
 
+	"github.com/nicolasacchi/otx/internal/client"
 	"github.com/nicolasacchi/otx/internal/timeparse"
 	"github.com/spf13/cobra"
-	"github.com/tidwall/gjson"
 )
 
 var overviewCmd = &cobra.Command{
@@ -19,18 +20,19 @@ returns a single rolled-up JSON object. Useful as a "is anything on fire?"
 snapshot or a daily-changelog data source.
 
 Sections (each runs concurrently with its own error envelope on failure):
-  consent       — receipt count over the last --window (up to 1000, then "more": true)
-  dsar          — open requests (NEW + VERIFYING_IDENTITY + IN_PROGRESS counts)
-  assessment    — under-review + pending counts
-  incident      — recently created
-  tprm          — vendors with stale assessments
-  webhooks      — active subscription count + recent event count
-  auth          — current token's expires_in_seconds
-  scopes        — count of granted OAuth scopes
+  consent_receipts        — receipts over the last --window
+  dsar_open               — requests in the stage IN_PROGRESS
+  assessment_under_review — assessments under review
+  incidents_recent        — incidents created over the last --window
+  vendors                 — vendors in the inventory
+  auth                    — current token's expires_in_seconds
+  scopes                  — number of granted OAuth scopes
+
+Receipts, requests and incidents are counted up to 1000, then "more": true.
 
 Failures in any single section do NOT abort the call — each goroutine
 captures its own error and surfaces it in the result map as an error
-envelope under the section name (e.g. "dsar_error": {...}).`,
+envelope under the section name (e.g. "dsar_open_error": {...}).`,
 }
 
 var overviewWindow string
@@ -41,9 +43,18 @@ func init() {
 	rootCmd.AddCommand(overviewCmd)
 }
 
-// overviewMaxReceipts bounds the receipts read to count them: the API gives no
+// overviewMaxRows bounds the rows read to count them, where the API gives no
 // total.
-const overviewMaxReceipts = 1000
+const overviewMaxRows = 1000
+
+// overviewCount reports n rows under key, and whether there are more.
+func overviewCount(key string, n int, rest client.Rest) map[string]any {
+	out := map[string]any{key: n}
+	if rest.More {
+		out["more"] = true
+	}
+	return out
+}
 
 func runOverview(cmd *cobra.Command, args []string) error {
 	now := time.Now()
@@ -83,66 +94,49 @@ func runOverview(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
 
 	probe("consent_receipts", func() (any, error) {
-		items, rest, err := readReceipts(ctx, c, "", from, now, overviewMaxReceipts)
-		if err != nil {
-			return nil, err
-		}
-		out := map[string]any{"total": len(items), "window": overviewWindow}
-		if rest.More {
-			out["more"] = true
-		}
-		return out, nil
+		items, rest, err := readReceipts(ctx, c, "", from, now, overviewMaxRows)
+		out := overviewCount("total", len(items), rest)
+		out["window"] = overviewWindow
+		return out, err
 	})
 
 	probe("dsar_open", func() (any, error) {
-		body, err := c.Get(ctx, "/api/dsar/requests", paramsWith("status", "IN_PROGRESS"))
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{
-			"count": gjson.GetBytes(body, "totalElements").Int(),
-		}, nil
+		// The answer is an array without a total.
+		items, rest, err := c.PaginatePage(ctx, dsarPath+"/en-us", paramsWith("status", "IN_PROGRESS"), paginateOpts(overviewMaxRows))
+		return overviewCount("count", len(items), rest), err
 	})
 
 	probe("assessment_under_review", func() (any, error) {
-		body, err := c.Get(ctx, "/api/assessment/v2/assessments", paramsWith("stage", "UNDER_REVIEW"))
+		body, err := c.Get(ctx, assessmentsPath, paramsWith("assessmentStatuses", "UNDER_REVIEW", "size", "1"))
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{
-			"count": gjson.GetBytes(body, "totalElements").Int(),
-		}, nil
+		return map[string]any{"count": client.TotalRows(body)}, nil
 	})
 
 	probe("incidents_recent", func() (any, error) {
-		body, err := c.Get(ctx, "/api/incident/v2/incidents", paramsWith("from", apiTime(from)))
-		if err != nil {
-			return nil, err
+		opts := paginateOpts(overviewMaxRows)
+		var badDate error
+		opts.Until = func(row json.RawMessage) bool {
+			at, err := rowTime(row, "createdDate")
+			if err != nil {
+				badDate = err
+			}
+			return err != nil || at.Before(from)
 		}
-		return map[string]any{
-			"count": gjson.GetBytes(body, "totalElements").Int(),
-		}, nil
+		items, rest, err := c.PaginateQuery(ctx, incidentSearchPath, incidentsNewestFirst, map[string]any{}, opts)
+		if err == nil {
+			err = badDate
+		}
+		return overviewCount("count", len(items), rest), err
 	})
 
 	probe("vendors", func() (any, error) {
-		body, err := c.Get(ctx, "/api/inventory/v2/inventories/vendor", paramsWith("size", "1"))
+		body, err := c.Get(ctx, "/api/inventory/v2/inventories/vendors", paramsWith("size", "1"))
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{
-			"total": gjson.GetBytes(body, "totalElements").Int(),
-		}, nil
-	})
-
-	probe("webhooks", func() (any, error) {
-		body, err := c.Get(ctx, "/api/webhook/v1/subscriptions", nil)
-		if err != nil {
-			return nil, err
-		}
-		items := flattenItems(body)
-		var arr []any
-		_ = json.Unmarshal(items, &arr)
-		return map[string]any{"subscriptions": len(arr)}, nil
+		return map[string]any{"total": client.TotalRows(body)}, nil
 	})
 
 	probe("auth", func() (any, error) {
@@ -154,14 +148,14 @@ func runOverview(cmd *cobra.Command, args []string) error {
 	})
 
 	probe("scopes", func() (any, error) {
-		body, err := c.Get(ctx, "/api/access/v1/oauth/scopes", nil)
+		scopes, err := c.Tokens().Scopes(ctx)
 		if err != nil {
 			return nil, err
 		}
-		items := flattenItems(body)
-		var arr []any
-		_ = json.Unmarshal(items, &arr)
-		return map[string]any{"granted": len(arr)}, nil
+		if len(scopes) == 0 {
+			return nil, errors.New(scopesUnknown(c))
+		}
+		return map[string]any{"granted": len(scopes)}, nil
 	})
 
 	wg.Wait()
