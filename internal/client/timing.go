@@ -84,3 +84,16 @@ func maskedPath(u *url.URL) string {
 	}
 	return strings.Join(segments, "/")
 }
+
+// maskedURL returns raw without personal data in the path or in the query.
+func maskedURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return redact.Marker
+	}
+	s := u.Scheme + "://" + u.Host + maskedPath(u)
+	if u.RawQuery != "" {
+		s += "?" + u.RawQuery
+	}
+	return redact.URL(s)
+}
