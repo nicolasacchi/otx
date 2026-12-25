@@ -55,7 +55,8 @@ reads and writes alike.
 Without `--confirm` you get `kind:write_locked` (exit 6). With `--confirm` but
 read-only credentials you get `kind:forbidden_scope` (exit 2).
 With `--dry-run` (alone, no `--confirm` needed) a write prints `{dry_run, method, url, body}`
-and exits 0 without any request being sent. A write with neither flag is `write_locked`.
+and exits 0 without any request being sent. A body over 4,096 bytes is cut: `body` is then a
+string, with `body_truncated: true` and the full size in `body_bytes`. A write with neither flag is `write_locked`.
 
 Retries: network errors and HTTP 5xx are retried only for idempotent methods
 (GET/HEAD/PUT/DELETE/OPTIONS) and read-only POST queries (search/aggregate
@@ -77,7 +78,7 @@ method; `Retry-After` waits are capped at 60s.
 | `--quiet` | false | No notes on stderr |
 | `--confirm`, `--yes` | false | Required for any write (`--yes` is an alias) |
 | `--dry-run` | false | Print the intended write (method, URL, body) and exit 0 without sending it; reads still run |
-| `--verbose` | false | Log requests/responses to stderr |
+| `--verbose` | false | Log requests/responses to stderr. In the URL, personal data is masked as for `--timing` (also in `--dry-run` previews and network errors) |
 | `--timing` | false | Print the duration of each HTTP request to stderr, retries and token requests included (`timing: GET <url without query> 200 123ms`). In the path, data subject identifiers, e-mail addresses and phone-like numbers are masked |
 
 Time ranges: `consent receipt list`, `auditlog login-history` and

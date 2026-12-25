@@ -186,7 +186,7 @@ func (c *Client) doRequestWithBody(ctx context.Context, method, rawURL string, b
 		return nil, dryRunIntercept(method, rawURL, bodyBytes, contentType)
 	}
 	if c.verbose {
-		fmt.Fprintf(os.Stderr, "> %s %s\n", method, redact.URL(rawURL))
+		fmt.Fprintf(os.Stderr, "> %s %s\n", method, maskedURL(rawURL))
 		if len(bodyBytes) > 0 {
 			// redact.Body masks sensitive fields and caps length, superseding
 			// the previous manual 4096-byte truncation.
@@ -295,6 +295,11 @@ func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyByt
 
 		resp, err := c.http.Do(req)
 		if err != nil {
+			// The error of the HTTP client repeats the URL.
+			var ue *url.Error
+			if errors.As(err, &ue) {
+				ue.URL = maskedURL(rawURL)
+			}
 			lastErr = fmt.Errorf("request failed: %w", err)
 			if !safe || attempt == c.maxRetries {
 				return nil, lastErr
@@ -373,17 +378,27 @@ func isWrite(method string, readOnly bool) bool {
 
 // dryRunIntercept prints the intended mutation to stdout and returns ErrDryRun.
 func dryRunIntercept(method, rawURL string, body []byte, contentType string) error {
-	out := map[string]any{"dry_run": true, "method": method, "url": redact.URL(rawURL)}
+	out := map[string]any{"dry_run": true, "method": method, "url": maskedURL(rawURL)}
 	switch {
 	case len(body) == 0:
 	case strings.HasPrefix(contentType, "application/json") && json.Valid(body):
-		out["body"] = json.RawMessage(redact.Body(body))
+		s := redact.Body(body)
+		if json.Valid([]byte(s)) {
+			out["body"] = json.RawMessage(s)
+		} else {
+			// redact.Body cut a long body, so it is no longer JSON.
+			out["body"] = s
+			out["body_truncated"] = true
+			out["body_bytes"] = len(body)
+		}
 	default:
 		out["body"] = fmt.Sprintf("<%d bytes, %s>", len(body), contentType)
 	}
-	if b, err := json.MarshalIndent(out, "", "  "); err == nil {
-		fmt.Println(string(b))
+	b, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode dry-run preview: %w", err)
 	}
+	fmt.Println(string(b))
 	if OnDryRunWrite != nil {
 		OnDryRunWrite(method, rawURL)
 	}
