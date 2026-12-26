@@ -80,7 +80,7 @@ method; `Retry-After` waits are capped at 60s.
 | `--quiet` | false | No notes on stderr |
 | `--confirm`, `--yes` | false | Required for any write (`--yes` is an alias) |
 | `--dry-run` | false | Print the intended write (method, URL, body) and exit 0 without sending it; reads still run |
-| `--verbose` | false | Log requests/responses to stderr. In the URL, personal data is masked as for `--timing` (also in `--dry-run` previews and errors), and so is a data subject identifier sent in a header |
+| `--verbose` | false | Log requests/responses to stderr. In the URL, personal data is masked as for `--timing` (also in `--dry-run` previews and errors; a preview keeps numeric ids, and an error of a file download shows only the host), and so is a data subject identifier sent in a header |
 | `--timing` | false | Print the duration of each HTTP request to stderr, retries and token requests included (`timing: GET <url without query> 200 123ms`). In the path, data subject identifiers, e-mail addresses and phone-like numbers are masked |
 
 Time ranges: `consent receipt list`, `auditlog login-history` and

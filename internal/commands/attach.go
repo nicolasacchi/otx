@@ -158,11 +158,11 @@ func streamToOutput(c *client.Client, presigned, outPath string) error {
 	}
 	req, err := http.NewRequest(http.MethodGet, presigned, nil)
 	if err != nil {
-		return err
+		return client.MaskDownloadError(err)
 	}
 	resp, err := (&http.Client{Transport: client.Timed(nil)}).Do(req)
 	if err != nil {
-		return err
+		return client.MaskDownloadError(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
