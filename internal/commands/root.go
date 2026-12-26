@@ -46,8 +46,9 @@ Usage examples:
   otx ucpm preference get <identifier>
   otx auth token get
   otx config add production-eu --client-id ID --client-secret SECRET --base-url https://app-eu.onetrust.com`,
-	SilenceUsage:  true,
-	SilenceErrors: true,
+	SilenceUsage:      true,
+	SilenceErrors:     true,
+	PersistentPreRunE: refuseBlank,
 }
 
 // SetVersion injects the build-time version string.
