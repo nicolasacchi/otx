@@ -1,6 +1,7 @@
 package client
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -100,7 +101,7 @@ func personalIndexes(segments []string) (found []int) {
 	return found
 }
 
-// personalSegments returns the path segments of raw that maskedPath hides, both
+// personalSegments returns the path segments of raw that previewURL hides, both
 // decoded and as they are in the URL.
 func personalSegments(raw string) (values []string) {
 	u, err := url.Parse(raw)
@@ -109,6 +110,9 @@ func personalSegments(raw string) (values []string) {
 	}
 	segments := strings.Split(u.EscapedPath(), "/")
 	for _, i := range personalIndexes(segments) {
+		if isRecordID(segments, i) {
+			continue
+		}
 		values = append(values, segments[i])
 		if text, err := url.PathUnescape(segments[i]); err == nil {
 			values = append(values, text)
@@ -119,13 +123,54 @@ func personalSegments(raw string) (values []string) {
 
 // maskedURL returns raw without personal data in the path or in the query.
 func maskedURL(raw string) string {
+	return maskURL(raw, maskedPath)
+}
+
+func maskURL(raw string, maskPath func(*url.URL) string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return redact.Marker
 	}
-	s := u.Scheme + "://" + u.Host + maskedPath(u)
+	s := u.Scheme + "://" + u.Host + maskPath(u)
 	if u.RawQuery != "" {
 		s += "?" + u.RawQuery
 	}
 	return redact.URL(s)
+}
+
+var allDigits = regexp.MustCompile(`^[0-9]+$`)
+
+// isRecordID reports whether segment i is only digits and does not name a data
+// subject: the id of a record, which looks like a phone number when it is long.
+func isRecordID(segments []string, i int) bool {
+	return allDigits.MatchString(segments[i]) && (i == 0 || segments[i-1] != "datasubjects")
+}
+
+// previewURL is maskedURL for the preview of a write, which has to show the
+// record that the write changes: its numeric id stays readable.
+func previewURL(raw string) string {
+	return maskURL(raw, func(u *url.URL) string {
+		segments := strings.Split(u.EscapedPath(), "/")
+		for _, i := range personalIndexes(segments) {
+			if !isRecordID(segments, i) {
+				segments[i] = redact.Marker
+			}
+		}
+		return strings.Join(segments, "/")
+	})
+}
+
+// MaskDownloadError hides the URL that an error of the HTTP client repeats, but
+// for its host. The path and the query of a presigned URL can hold personal
+// data, and its signature gives access to the file.
+func MaskDownloadError(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		masked := redact.Marker
+		if u, perr := url.Parse(ue.URL); perr == nil && u.Host != "" {
+			masked = u.Scheme + "://" + u.Host + "/" + redact.Marker
+		}
+		ue.URL = masked
+	}
+	return err
 }

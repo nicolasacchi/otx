@@ -300,6 +300,15 @@ func (c *Client) scrub(rawURL string, b []byte) string {
 	return s
 }
 
+// maskErrorURL masks personal data in the URL that an error of net/http repeats.
+func maskErrorURL(err error, rawURL string) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		ue.URL = maskedURL(rawURL)
+	}
+	return err
+}
+
 func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyBytes []byte, contentType string, readOnly bool) (*http.Response, error) {
 	var lastErr error
 	retriedAuth := false
@@ -315,7 +324,7 @@ func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyByt
 		}
 		req, err := http.NewRequestWithContext(ctx, method, rawURL, bodyReader)
 		if err != nil {
-			return nil, fmt.Errorf("create request: %w", err)
+			return nil, fmt.Errorf("create request: %w", maskErrorURL(err, rawURL))
 		}
 
 		token, err := c.tokens.Get(ctx)
@@ -335,12 +344,7 @@ func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyByt
 
 		resp, err := c.http.Do(req)
 		if err != nil {
-			// The error of the HTTP client repeats the URL.
-			var ue *url.Error
-			if errors.As(err, &ue) {
-				ue.URL = maskedURL(rawURL)
-			}
-			lastErr = fmt.Errorf("request failed: %w", err)
+			lastErr = fmt.Errorf("request failed: %w", maskErrorURL(err, rawURL))
 			if !safe || attempt == c.maxRetries {
 				return nil, lastErr
 			}
@@ -418,7 +422,7 @@ func isWrite(method string, readOnly bool) bool {
 
 // dryRunIntercept prints the intended mutation to stdout and returns ErrDryRun.
 func (c *Client) dryRunIntercept(method, rawURL string, body []byte, contentType string) error {
-	out := map[string]any{"dry_run": true, "method": method, "url": maskedURL(rawURL)}
+	out := map[string]any{"dry_run": true, "method": method, "url": previewURL(rawURL)}
 	if h := c.maskedHeaders(); len(h) > 0 {
 		out["headers"] = h
 	}

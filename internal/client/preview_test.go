@@ -147,3 +147,39 @@ func TestMaskedURL(t *testing.T) {
 		}
 	}
 }
+
+// The preview of a write has to show which record it changes.
+func TestDryRunShowsANumericRecordID(t *testing.T) {
+	for _, tc := range []struct{ path, want string }{
+		{"/api/inventory/v2/inventories/vendor/12345678", "/vendor/12345678"},
+		{"/api/x/v1/datasubjects/390000000000", "/datasubjects/" + redact.Marker},
+		{"/api/x/v1/records/" + url.PathEscape("+390000000000"), "/records/" + redact.Marker},
+		{"/api/x/v1/records/" + url.PathEscape("jane@example.com"), "/records/" + redact.Marker},
+	} {
+		c := clientOver(nil)
+		c.dryRun = true
+		stdout, _ := captureOutput(t, func() {
+			_, _ = c.Put(context.Background(), tc.path, map[string]any{"id": 12345678})
+		})
+		var got struct {
+			URL       string         `json:"url"`
+			Body      map[string]any `json:"body"`
+			Truncated bool           `json:"body_truncated"`
+		}
+		if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+			t.Fatalf("%s: %v: %q", tc.path, err, stdout)
+		}
+		if !strings.HasSuffix(got.URL, tc.want) || got.Body["id"] != 12345678.0 || got.Truncated {
+			t.Errorf("%s: got %+v, want the URL to end in %q and the whole body", tc.path, got, tc.want)
+		}
+	}
+}
+
+func TestCreateRequestErrorHidesTheIdentifier(t *testing.T) {
+	c := clientOver(nil)
+	c.baseURL = "http://127.0.0.1 x"
+	_, err := c.Get(context.Background(), "/api/x/v1/datasubjects/jane@example.com", nil)
+	if err == nil || !strings.Contains(err.Error(), "create request") || strings.Contains(err.Error(), "jane") {
+		t.Errorf("err = %v, want a create request error without the identifier", err)
+	}
+}

@@ -697,7 +697,7 @@ func inspectPart(raw []byte) (fetchedPart, error) {
 func fetchPresigned(urlStr string, headers map[string]string) (body []byte, retry bool, err error) {
 	req, err := http.NewRequest("GET", urlStr, nil)
 	if err != nil {
-		return nil, false, err
+		return nil, false, client.MaskDownloadError(err)
 	}
 	for k, v := range headers {
 		if v != "" {
@@ -706,7 +706,7 @@ func fetchPresigned(urlStr string, headers map[string]string) (body []byte, retr
 	}
 	resp, err := partHTTPClient.Do(req)
 	if err != nil {
-		return nil, true, err
+		return nil, true, client.MaskDownloadError(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
