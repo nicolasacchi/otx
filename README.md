@@ -357,6 +357,10 @@ tenant, or OneTrust no longer serves the path. The ID is not the cause.
 | 6 | Deprecated endpoint / not publicly documented / write-locked |
 | 7 | Async-job timeout |
 
+A blank argument or text flag, such as `consent receipt get "$ID"` with the variable unset, exits 3 before any
+request: it is never read as "not given". Only `--jq` and the credential
+flags (`--client-id`, `--client-secret`, `--api-key`) may be blank.
+
 ## Architecture
 
 ```
